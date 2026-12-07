@@ -81,7 +81,7 @@ export const SERVICES = [
   {
     id: 'hourly',
     name: 'Transfert Forfaitaire',
-    description: 'Chauffeur à disposition de 1h à 8h (paliers de 30 min) pour vos besoins spécifiques. Forfaits de 1H à 8H disponibles. Retour uniquement le même jour.',
+    description: 'Sur demande : indiquez la date, les lieux et l’heure de prise en charge, MobiService VTC fixe votre forfait (de 0h30 à 8h00) et son prix. Retour uniquement le même jour.',
     icon: '⏰',
     priceInfo: 'Demandez votre réservation',
     illustration: '/Gemini_Generated_Image_aimpniaimpniaimp.png',

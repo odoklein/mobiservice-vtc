@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { getAdminFromRequest } from '@/lib/auth/admin';
 import { DRIVER, CONTACT } from '@/lib/constants';
 import { FROM_EMAIL, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { describeReturn, isAwaitingForfaitPrice, paymentLabel } from '@/lib/booking/trip-rules';
 
 /**
  * POST /api/admin/bookings/[id]/accept-quote
@@ -60,6 +61,10 @@ export async function POST(
                 { message: `Cette demande ne peut pas être acceptée. Statut actuel: ${booking.status}` },
                 { status: 400 }
             );
+        }
+
+        if (isAwaitingForfaitPrice(booking)) {
+            return NextResponse.json({ message: "Fixez d'abord le prix du forfait" }, { status: 400 });
         }
 
         const now = new Date();
@@ -184,6 +189,12 @@ export async function POST(
                                         <p style="margin: 0; color: #64748b; font-size: 11px; text-transform: uppercase;">Heure</p>
                                         <p style="margin: 4px 0 0 0; color: #0f172a; font-size: 14px; font-weight: 700;">${booking.pickupTime}</p>
                                     </div>
+                                </div>
+
+                                <div style="background: #f1f5f9; padding: 16px; border-radius: 16px; margin-bottom: 32px; color: #0f172a; font-size: 14px;">
+                                    <p style="margin: 0 0 6px 0;"><strong>Type :</strong> ${booking.serviceType === 'hourly' ? 'Trajet forfaitaire, ' : ''}${booking.tripType === 'round-trip' ? 'Aller-Retour (A/R)' : 'Aller Simple (A/S)'}</p>
+                                    ${describeReturn(booking) ? `<p style="margin: 0 0 6px 0;"><strong>Retour :</strong> ${describeReturn(booking)}</p>` : ''}
+                                    <p style="margin: 0;"><strong>Règlement :</strong> ${paymentLabel(booking.paymentMethod)}</p>
                                 </div>
 
                                 ${appliedDiscount ? `

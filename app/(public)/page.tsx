@@ -360,7 +360,7 @@ export default function Home() {
                         Transfert Forfaitaire
                       </h3>
                       <p className="text-white/60 text-xs sm:text-sm lg:text-xs xl:text-base mb-2 leading-relaxed hidden sm:block">
-                        Chauffeur à disposition de 1h à 8h (paliers de 30 min). Forfaits de 1H à 8H disponibles.
+                        Sur demande : MobiService VTC fixe votre forfait (de 0h30 à 8h00) et son prix.
                       </p>
                       <p className="text-white/50 text-[10px] sm:text-xs mb-3 leading-tight">
                         Retour uniquement le même jour.

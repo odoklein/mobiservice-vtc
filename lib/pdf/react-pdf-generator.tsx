@@ -1,6 +1,7 @@
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Font } from '@react-pdf/renderer';
 import type { Booking } from '@/lib/db/schema';
+import { describeReturn, isAwaitingForfaitPrice, passengerKm, paymentLabel } from '@/lib/booking/trip-rules';
 
 // Styles pour le PDF
 const styles = StyleSheet.create({
@@ -12,8 +13,8 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 18,
-    paddingBottom: 14,
+    marginBottom: 12,
+    paddingBottom: 10,
     borderBottomWidth: 3,
     borderBottomColor: '#00FF88',
   },
@@ -32,16 +33,40 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   companyInfo: {
-    fontSize: 10,
+    fontSize: 9,
     color: '#666666',
     textAlign: 'right',
-    lineHeight: 1.5,
+    lineHeight: 1.35,
+  },
+  headerRight: {
+    flexDirection: 'column',
+    alignItems: 'flex-end',
   },
   companyName: {
-    fontSize: 14,
-    fontWeight: 'bold',
+    fontSize: 16,
+    fontFamily: 'Helvetica-Bold',
     color: '#000000',
-    marginBottom: 5,
+    textAlign: 'right',
+    marginTop: 6,
+    marginBottom: 6,
+  },
+  legalBox: {
+    borderWidth: 1,
+    borderColor: '#000000',
+    padding: 9,
+    marginBottom: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  legalColumn: {
+    width: '48%',
+    lineHeight: 1.5,
+    fontSize: 9,
+  },
+  legalHeading: {
+    fontFamily: 'Helvetica-Bold',
+    fontSize: 9,
+    marginBottom: 4,
   },
   infoSection: {
     backgroundColor: '#f9f9f9',
@@ -64,21 +89,20 @@ const styles = StyleSheet.create({
   },
   clientSection: {
     backgroundColor: '#f0f9ff',
-    padding: 9,
+    padding: 8,
     borderLeftWidth: 4,
     borderLeftColor: '#00FF88',
     marginBottom: 12,
     borderRadius: 4,
   },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: 'bold',
-    marginBottom: 10,
+    marginBottom: 4,
     color: '#000000',
   },
   table: {
-    marginTop: 20,
-    marginBottom: 12,
+    marginBottom: 4,
   },
   tableHeader: {
     flexDirection: 'row',
@@ -110,12 +134,12 @@ const styles = StyleSheet.create({
   totalsSection: {
     marginLeft: 'auto',
     width: '50%',
-    marginTop: 20,
+    marginTop: 4,
   },
   totalLine: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    padding: 10,
+    padding: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#eeeeee',
   },
@@ -126,16 +150,16 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     padding: 9,
     borderRadius: 8,
-    marginTop: 10,
-    fontSize: 20,
+    marginTop: 6,
+    fontSize: 18,
     fontWeight: 'bold',
   },
   totalAmount: {
     color: '#00FF88',
   },
   footer: {
-    marginTop: 30,
-    paddingTop: 20,
+    marginTop: 14,
+    paddingTop: 10,
     borderTopWidth: 2,
     borderTopColor: '#eeeeee',
     textAlign: 'center',
@@ -144,12 +168,11 @@ const styles = StyleSheet.create({
   },
   validityBox: {
     backgroundColor: '#fff3cd',
-    padding: 15,
+    padding: 9,
     borderLeftWidth: 4,
     borderLeftColor: '#ffc107',
     borderRadius: 4,
-    marginTop: 20,
-    marginBottom: 20,
+    marginTop: 10,
   },
   validityText: {
     fontSize: 10,
@@ -158,11 +181,11 @@ const styles = StyleSheet.create({
   },
   bankInfo: {
     backgroundColor: '#f0f0f0',
-    padding: 15,
+    padding: 9,
     borderLeftWidth: 4,
     borderLeftColor: '#00FF88',
     borderRadius: 8,
-    marginTop: 20,
+    marginTop: 10,
   },
 });
 
@@ -178,6 +201,18 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
   const prefix = isDevis ? (invoice.quotePrefix || 'DEV') : (invoice.invoicePrefix || 'INV');
   const documentNumber = `${prefix}-${new Date().getFullYear()}-${booking.id.toString().padStart(6, '0')}`;
   const documentTitle = isDevis ? 'DEVIS' : type === 'bon' ? 'BON DE COMMANDE' : type === 'bdr' ? 'BON DE RÉSERVATION' : 'FACTURE';
+
+  // Mentions réglementaires exigées sur les justificatifs de réservation préalable
+  const isOrderForm = type === 'bon' || type === 'bdr';
+  const returnLeg = describeReturn(booking);
+  const km = passengerKm(booking);
+  const awaitingPrice = isAwaitingForfaitPrice(booking);
+  const money = (n: number) => (awaitingPrice ? 'À définir' : `${n.toFixed(2)}€`);
+  const reservedAt = new Date(booking.createdAt).toLocaleString('fr-FR', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Europe/Paris',
+  });
 
   const totalHT = parseFloat(booking.totalPriceHT?.toString() || booking.basePrice?.toString() || '0');
   const tva = parseFloat(booking.tvaAmount?.toString() || '0');
@@ -200,20 +235,38 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
             <Text style={styles.title}>{documentTitle}</Text>
             <Text style={styles.documentNumber}>{documentNumber}</Text>
           </View>
-          <View>
-            <Text style={styles.companyName}>{company.name || 'MobiService VTC'}</Text>
+          <View style={styles.headerRight}>
+            <Text style={styles.companyName}>{company.legalName || company.name}</Text>
             <Text style={styles.companyInfo}>
               {company.address || '4 rue des artisans'}{'\n'}
               {company.postalCode || '74300'} {company.city || 'Cluses'}, France{'\n'}
               {company.phone && `Tél: ${company.phone}\n`}
               {company.email && `Email: ${company.email}\n`}
               {company.website && `Web: ${company.website}\n`}
-              {'\n'}
-              SIRET: {company.siret || 'XXX XXX XXX XXXXX'}{'\n'}
-              TVA: {company.tva || 'FRXX XXX XXX XXX'}
+              SIRET: {company.siret}{'\n'}
+              TVA: {company.tva}{'\n'}
+              N° VTC: {company.evtc}
             </Text>
           </View>
         </View>
+
+        {isOrderForm && (
+          <View style={styles.legalBox} wrap={false}>
+            <View style={styles.legalColumn}>
+              <Text style={styles.legalHeading}>SERVICE DE TRANSPORT AVEC CHAUFFEUR</Text>
+              <Text style={styles.legalHeading}>JUSTIFICATION DE LA RÉSERVATION PRÉALABLE</Text>
+              <Text>Article R3120-2 du code des transports - Arrêté du 6 août 2025</Text>
+              <Text>Réservation effectuée le {reservedAt}</Text>
+            </View>
+            <View style={styles.legalColumn}>
+              <Text style={styles.legalHeading}>Exploitant de véhicules de transport avec chauffeur</Text>
+              <Text>{company.legalName || company.name}</Text>
+              <Text>{company.address}, {company.postalCode} {company.city}</Text>
+              <Text>N° d'inscription au registre VTC : {company.evtc}</Text>
+              <Text>Tél : {company.phone}</Text>
+            </View>
+          </View>
+        )}
 
         {/* Info Section */}
         <View style={styles.infoSection}>
@@ -226,10 +279,10 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
               <Text style={styles.infoLabel}>Trajet Aller (planifié): </Text>
               {new Date(booking.pickupDate).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })} à {booking.pickupTime}
             </Text>
-            {booking.returnDate && booking.returnTime && (
+            {returnLeg && (
               <Text style={styles.infoLine}>
                 <Text style={styles.infoLabel}>Trajet Retour (planifié): </Text>
-                {new Date(booking.returnDate).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' })} à {booking.returnTime}
+                {returnLeg}
               </Text>
             )}
             {isDevis && (
@@ -250,7 +303,11 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
             </Text>
             <Text style={styles.infoLine}>
               <Text style={styles.infoLabel}>Tarif appliqué: </Text>
-              {booking.rateType || 'Standard'}
+              {booking.forfaitName || booking.rateType || 'Standard'}
+            </Text>
+            <Text style={styles.infoLine}>
+              <Text style={styles.infoLabel}>Règlement: </Text>
+              {paymentLabel(booking.paymentMethod)}
             </Text>
           </View>
         </View>
@@ -258,7 +315,7 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
         {/* Client Section */}
         <View style={styles.clientSection}>
           <Text style={styles.sectionTitle}>{isDevis ? 'Client:' : 'Facturation à:'}</Text>
-          <Text style={{ fontSize: 11, lineHeight: 1.6 }}>
+          <Text style={{ fontSize: 10, lineHeight: 1.4 }}>
             <Text style={{ fontWeight: 'bold' }}>{booking.guestName || 'Client'}</Text>{'\n'}
             {booking.guestEmail}{'\n'}
             {booking.guestPhone}
@@ -279,15 +336,16 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
                 Service VTC {booking.serviceType === 'hourly' ? 'Trajet forfaitaire' : booking.serviceType === 'airport' ? 'Aéroport' : 'Transfert'} - {booking.tripType === 'round-trip' ? 'A/R' : 'A/S'}
               </Text>
               <Text style={styles.itemDetails}>
+                Prise en charge le {new Date(booking.pickupDate).toLocaleDateString('fr-FR')} à {booking.pickupTime}{'\n'}
                 De {booking.pickupAddress}{'\n'}
                 à {booking.dropoffAddress}{'\n'}
                 {booking.passengers} passagers | {booking.luggage} bagages
-                {booking.distanceTP && `\nDistance: ${booking.distanceTP} km`}
+                {km ? `\nDistance: ${km} km${returnLeg ? ' (aller + retour)' : ''}` : ''}
               </Text>
             </View>
             <Text style={styles.tableCol2}>1</Text>
-            <Text style={styles.tableCol3}>{totalHT.toFixed(2)}€</Text>
-            <Text style={styles.tableCol4}>{totalHT.toFixed(2)}€</Text>
+            <Text style={styles.tableCol3}>{money(totalHT)}</Text>
+            <Text style={styles.tableCol4}>{money(totalHT)}</Text>
           </View>
         </View>
 
@@ -297,17 +355,17 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
             <>
               <View style={styles.totalLine}>
                 <Text>Sous-total HT</Text>
-                <Text>{totalHT.toFixed(2)}€</Text>
+                <Text>{money(totalHT)}</Text>
               </View>
               <View style={styles.totalLine}>
                 <Text>TVA ({tvaRate}%)</Text>
-                <Text>{tva.toFixed(2)}€</Text>
+                <Text>{money(tva)}</Text>
               </View>
             </>
           )}
           <View style={styles.totalFinal}>
             <Text>Total TTC</Text>
-            <Text style={styles.totalAmount}>{totalTTC.toFixed(2)}€</Text>
+            <Text style={styles.totalAmount}>{money(totalTTC)}</Text>
           </View>
         </View>
 
@@ -315,7 +373,7 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
         {isDevis && (
           <View style={styles.validityBox}>
             <Text style={styles.validityText}>
-              ⚠️ Conditions et validité:{'\n'}
+              Conditions et validité:{'\n'}
               • Ce devis est valable {invoice.quoteValidityDays || 30} jours{'\n'}
               • Prix indiqué: {booking.rateType || 'Standard'}{'\n'}
               • En cas d'acceptation, une confirmation écrite sera requise
@@ -341,7 +399,7 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
             {company.footerText || company.name || 'MobiService VTC'}
           </Text>
           <Text>Merci de votre confiance</Text>
-          <Text style={{ marginTop: 10, fontSize: 8 }}>
+          <Text style={{ marginTop: 6, fontSize: 8 }}>
             {tvaApplicable ? '' : `${invoice.tvaLegalMention || 'TVA non applicable, art. 293 B du CGI'}\n`}
             Document généré le {new Date().toLocaleDateString('fr-FR')}
           </Text>

@@ -104,7 +104,7 @@ export async function generateBonDeCommande(booking: Booking): Promise<string> {
 
   <div class="footer">
     <p>MobiService VTC - Haute-Savoie</p>
-    <p>SIRET: XXX XXX XXX XXXXX | TVA: FRXX XXX XXX XXX</p>
+    <p>SIRET: 902 726 900 00027 | TVA: FR76902726900</p>
     <p>Document généré le ${new Date().toLocaleDateString('fr-FR')}</p>
   </div>
 </body>
@@ -157,8 +157,8 @@ export async function generateFactureLegacy(booking: Booking): Promise<string> {
     <div class="company-info">
       <strong>MobiService VTC</strong><br>
       Haute-Savoie, France<br>
-      SIRET: XXX XXX XXX XXXXX<br>
-      TVA: FRXX XXX XXX XXX
+      SIRET: 902 726 900 00027<br>
+      TVA: FR76902726900
     </div>
   </div>
 
@@ -285,8 +285,8 @@ export async function generateDevisLegacy(booking: Booking): Promise<string> {
     <div class="company-info">
       <strong>MobiService VTC</strong><br>
       Haute-Savoie, France<br>
-      SIRET: XXX XXX XXX XXXXX<br>
-      TVA: FRXX XXX XXX XXX
+      SIRET: 902 726 900 00027<br>
+      TVA: FR76902726900
     </div>
   </div>
 

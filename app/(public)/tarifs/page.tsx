@@ -192,6 +192,7 @@ export default function TarifsPage() {
               </div>
               <h2 className="text-3xl font-bold text-[#0A0A0A] mb-3">Trajet forfaitaire</h2>
               <p className="text-gray-600">Taux horaire/km TTC - de 0h30 à 8h00 - A/R le même jour - Péage inclus</p>
+              <p className="text-gray-600 mt-2">Sur demande : MobiService VTC fixe votre forfait selon la distance et vous communique le prix.</p>
             </div>
 
             <div className="overflow-x-auto rounded-2xl border border-gray-200 shadow-lg">

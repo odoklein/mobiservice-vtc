@@ -186,7 +186,7 @@ function buildTransferEstimation(p: {
       tp: p.distanceTP,
       ca_return: p.distanceCA_return, // TOUJOURS inclus (règle n°1)
       total: p.distanceCA_out + p.distanceTP + p.distanceCA_return,
-      // A/R 1–3 jours : distance totale (CA Aller + 2×TP + CA Retour) pour bloc < 25 km et immobilisation
+      // A/R : distance des deux sens (CA + 2×TP + CA), pour l'affichage, le minimum de 90 km et le supplément
       ...(isRT && { totalAR: p.distanceCA_out * 2 + p.distanceTP * 2 }),
     },
     duration: p.duration,
@@ -214,6 +214,7 @@ function buildTransferEstimation(p: {
         rateOut: pricing.breakdown.rateOut,
         rateReturn: pricing.breakdown.rateReturn,
         isMixedRate: pricing.isMixedRate,
+        roundTripSupplement: pricing.breakdown.roundTripSupplement,
       },
       // TVA différenciée (prestation 10%, péage et MAD 20%)
       tvaBreakdown: pricing.debugInfo?.tvaDetails ?? undefined,
@@ -272,17 +273,6 @@ export async function computeHourlyQuote(input: HourlyQuoteInput) {
     }),
     measures: { duration: segments.durationTP },
   };
-}
-
-export async function priceHourlyFromMeasures(params: {
-  hours: number;
-  pickupDateTime: Date;
-  distanceCA: number;
-  distanceTP: number;
-  distanceReturn: number;
-  duration: number;
-}) {
-  return priceHourly({ ...params, depot: await getDepot() });
 }
 
 async function priceHourly(p: {

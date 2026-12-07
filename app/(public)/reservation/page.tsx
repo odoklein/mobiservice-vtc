@@ -31,10 +31,9 @@ import {
   IconArrowsExchange,
   IconClockHour4,
   IconMoon,
-  IconMoonStars,
   IconSun,
-  IconSunrise,
-  IconSunset2,
+  IconCash,
+  IconCreditCard,
   IconBabyCarriage,
   IconWheelchair,
   IconBriefcase,
@@ -42,7 +41,7 @@ import {
 } from '@tabler/icons-react';
 import { CONTACT, POPULAR_LOCATIONS } from '@/lib/constants';
 import { isFrenchHoliday } from '@/lib/holidays';
-import { getImmobilisationMAD, isAR13DaysAllowed, type ReturnDaysAfter } from '@/lib/booking/immobilisation-mad';
+import { ROUND_TRIP_MAX_DAYS, ROUND_TRIP_MIN_KM } from '@/lib/booking/trip-rules';
 import { TVA_RATE_MDA, TVA_RATE_TOLL, TVA_RATE_TRANSPORT } from '@/lib/pricing/tariffs-2026';
 
 type Step = 1 | 2 | 3 | 4;
@@ -61,22 +60,6 @@ const MONTH_NAMES = [
   'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
 ];
 const DAY_NAMES = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
-
-// Forfaits horaires par défaut : remplacés par ceux de l'admin (GET /api/pricing/forfaits)
-const DEFAULT_HOURLY_FORFAITS = [
-  { hours: 0.5, maxKm: 45 },
-  { hours: 1, maxKm: 90 },
-  { hours: 1.5, maxKm: 135 },
-  { hours: 2, maxKm: 180 },
-  { hours: 2.5, maxKm: 225 },
-  { hours: 3, maxKm: 270 },
-  { hours: 3.5, maxKm: 315 },
-  { hours: 4, maxKm: 360 },
-  { hours: 5, maxKm: 450 },
-  { hours: 6, maxKm: 540 },
-  { hours: 7, maxKm: 630 },
-  { hours: 8, maxKm: 720 },
-];
 
 /* --------------------------------- design --------------------------------- */
 
@@ -197,7 +180,6 @@ interface Place {
 }
 
 interface Estimation {
-  kind?: 'transfer' | 'hourly';
   distances: { ca_out: number; tp: number; ca_return: number; total: number; totalAR?: number };
   duration: number;
   totalDuration?: number;
@@ -223,14 +205,7 @@ interface Estimation {
       rateOut?: string;
       rateReturn?: string;
       isMixedRate?: boolean;
-      forfaitName?: string;
-    };
-    forfait?: {
-      name?: string;
-      adjusted?: boolean;
-      requestedHours?: number;
-      appliedHours?: number;
-      message?: string;
+      roundTripSupplement?: number;
     };
     mad?: { minutes: number; freeMinutes: number; chargeableMinutes: number; cost: number };
   };
@@ -250,12 +225,6 @@ const formatLongDate = (d: Date) =>
   `${DAY_NAMES[d.getDay()].charAt(0).toUpperCase()}${DAY_NAMES[d.getDay()].slice(1)} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
 const MONTH_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const formatShortDate = (d: Date) => `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
-
-const formatHours = (h: number) => {
-  const whole = Math.floor(h);
-  const minutes = Math.round((h - whole) * 60);
-  return minutes > 0 ? `${whole}h${minutes}` : `${whole}h`;
-};
 
 /** Grille du mois, semaines commençant le lundi. */
 interface TvaSettings {
@@ -333,60 +302,43 @@ function tvaLine(label: string, ttc: number, rate: number, detail?: string): Tva
  * Reconstitue chaque coût du devis en HT / TVA / TTC.
  * Le moteur (lib/pricing/tariffs-2026.ts) calcule en TTC : transport à 10 %, péages et attente à 20 %.
  */
-function buildTvaLines(
-  quote: Estimation,
-  serviceType: 'transfer' | 'hourly',
-  direction: 'one-way' | 'round-trip',
-  immobilisation: { label: string; priceTTC: number } | null
-): TvaLine[] {
+function buildTvaLines(quote: Estimation, direction: 'one-way' | 'round-trip'): TvaLine[] {
   const lines: TvaLine[] = [];
   const { pricing, distances } = quote;
   const b = pricing.breakdown ?? {};
 
-  if (serviceType === 'hourly' || quote.kind === 'hourly') {
-    // Forfait mise à disposition : le moteur donne directement HT et TTC
-    const rate = pricing.totalHT > 0 ? Math.round((pricing.totalTTC / pricing.totalHT - 1) * 100) / 100 : 0;
-    lines.push({
-      label: pricing.forfait?.name || b.forfaitName || 'Trajet forfaitaire',
-      ht: pricing.totalHT,
-      rate,
-      tva: pricing.tva,
-      ttc: pricing.totalTTC,
-    });
-  } else {
-    const toll = pricing.tollInfo?.totalIncluded ?? b.tollCost ?? 0;
-    const mad = b.madCost ?? 0;
-    const transportTTC = round2(pricing.totalTTC - toll - mad);
-    const perKm = (ttc: number, km: number) =>
-      km > 0 ? `${formatKm(km)} à ${formatEuro2(ttc / (1 + TVA_RATE_TRANSPORT) / km)} HT le km` : undefined;
+  const toll = pricing.tollInfo?.totalIncluded ?? b.tollCost ?? 0;
+  const mad = b.madCost ?? 0;
+  const supplement = b.roundTripSupplement ?? 0;
+  const transportTTC = round2(pricing.totalTTC - toll - mad - supplement);
+  const perKm = (ttc: number, km: number) =>
+    km > 0 ? `${formatKm(km)} à ${formatEuro2(ttc / (1 + TVA_RATE_TRANSPORT) / km)} HT le km` : undefined;
 
-    if (b.isForfaitAgglomeration) {
-      lines.push(tvaLine('Forfait courte distance', transportTTC, TVA_RATE_TRANSPORT, `${formatKm(distances.total)} au total`));
-    } else {
-      const caOut = b.costCA_out ?? 0;
-      const tp = b.costTP ?? 0;
-      const caReturn = b.costCA_return ?? 0;
-      const tpKm = direction === 'round-trip' ? distances.tp * 2 : distances.tp;
-      lines.push(tvaLine('Le chauffeur vient vous chercher', caOut, TVA_RATE_TRANSPORT, perKm(caOut, distances.ca_out)));
-      lines.push(tvaLine(direction === 'round-trip' ? 'Votre trajet aller et retour' : 'Votre trajet', tp, TVA_RATE_TRANSPORT, perKm(tp, tpKm)));
-      lines.push(tvaLine('Le chauffeur rentre au dépôt', caReturn, TVA_RATE_TRANSPORT, perKm(caReturn, distances.ca_return)));
-      // Transport remonté au prix minimum de course (écart de quelques centimes = simple arrondi)
-      const minimumAdjustment = round2(transportTTC - (caOut + tp + caReturn));
-      if (minimumAdjustment > 0.02) {
-        lines.push(tvaLine('Complément prix minimum de course', minimumAdjustment, TVA_RATE_TRANSPORT));
-      }
-    }
-    if (toll > 0) {
-      lines.push(tvaLine("Péages d'autoroute", toll, TVA_RATE_TOLL, direction === 'round-trip' ? 'aller et retour' : undefined));
-    }
-    if (mad > 0) {
-      const minutes = pricing.mad?.chargeableMinutes;
-      lines.push(tvaLine("Temps d'attente", mad, TVA_RATE_MDA, minutes ? `${minutes} min facturées` : undefined));
+  if (b.isForfaitAgglomeration) {
+    lines.push(tvaLine('Forfait courte distance', transportTTC, TVA_RATE_TRANSPORT, `${formatKm(distances.total)} au total`));
+  } else {
+    const caOut = b.costCA_out ?? 0;
+    const tp = b.costTP ?? 0;
+    const caReturn = b.costCA_return ?? 0;
+    const tpKm = direction === 'round-trip' ? distances.tp * 2 : distances.tp;
+    lines.push(tvaLine('Le chauffeur vient vous chercher', caOut, TVA_RATE_TRANSPORT, perKm(caOut, distances.ca_out)));
+    lines.push(tvaLine(direction === 'round-trip' ? 'Votre trajet aller et retour' : 'Votre trajet', tp, TVA_RATE_TRANSPORT, perKm(tp, tpKm)));
+    lines.push(tvaLine('Le chauffeur rentre au dépôt', caReturn, TVA_RATE_TRANSPORT, perKm(caReturn, distances.ca_return)));
+    // Transport remonté au prix minimum de course (écart de quelques centimes = simple arrondi)
+    const minimumAdjustment = round2(transportTTC - (caOut + tp + caReturn));
+    if (minimumAdjustment > 0.02) {
+      lines.push(tvaLine('Complément prix minimum de course', minimumAdjustment, TVA_RATE_TRANSPORT));
     }
   }
-
-  if (immobilisation && immobilisation.priceTTC > 0) {
-    lines.push(tvaLine('Attente avant le retour', immobilisation.priceTTC, TVA_RATE_MDA, immobilisation.label));
+  if (supplement > 0) {
+    lines.push(tvaLine('Supplément aller-retour', supplement, TVA_RATE_TRANSPORT));
+  }
+  if (toll > 0) {
+    lines.push(tvaLine("Péages d'autoroute", toll, TVA_RATE_TOLL, direction === 'round-trip' ? 'aller et retour' : undefined));
+  }
+  if (mad > 0) {
+    const minutes = pricing.mad?.chargeableMinutes;
+    lines.push(tvaLine("Temps d'attente", mad, TVA_RATE_MDA, minutes ? `${minutes} min facturées` : undefined));
   }
   return lines;
 }
@@ -766,11 +718,13 @@ function Calendar({
 
 /* --------------------------------- time grid ------------------------------ */
 
-const TIME_GROUPS: Array<{ label: string; icon: typeof IconSun; from: number; to: number }> = [
-  { label: 'Matin', icon: IconSunrise, from: 6, to: 12 },
-  { label: 'Après-midi', icon: IconSun, from: 12, to: 18 },
-  { label: 'Soirée', icon: IconSunset2, from: 18, to: 24 },
-  { label: 'Nuit', icon: IconMoonStars, from: 0, to: 6 },
+const minutesOfSlot = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+/** Jour : 7h00 – 19h30. Tout le reste (20h00 – 6h30) est la nuit. */
+const isDayHours = (t: string) => minutesOfSlot(t) >= 7 * 60 && minutesOfSlot(t) < 20 * 60;
+
+const TIME_GROUPS: Array<{ label: string; range: string; icon: typeof IconSun; slots: string[] }> = [
+  { label: 'Jour', range: '7h00 – 19h30', icon: IconSun, slots: TIME_SLOTS.filter(isDayHours) },
+  { label: 'Nuit', range: '20h00 – 6h30', icon: IconMoon, slots: TIME_SLOTS.filter((t) => !isDayHours(t)) },
 ];
 
 function TimeGrid({
@@ -796,18 +750,15 @@ function TimeGrid({
       <div className="relative">
       <div className={`${compact ? 'max-h-60' : 'max-h-[26rem]'} space-y-5 overflow-y-auto pb-6 pr-1 [scrollbar-width:thin]`}>
         {TIME_GROUPS.map((group) => {
-          const slots = TIME_SLOTS.filter((t) => {
-            const h = Number(t.slice(0, 2));
-            return h >= group.from && h < group.to;
-          });
           return (
             <div key={group.label}>
               <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">
                 <group.icon size={14} aria-hidden />
                 {group.label}
+                <span className="font-normal normal-case tracking-normal text-stone-400">{group.range}</span>
               </p>
               <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
-                {slots.map((t) => {
+                {group.slots.map((t) => {
                   const disabled = isDisabled(t);
                   const night = isNightSlot(day, t);
                   const selected = value === t;
@@ -827,13 +778,20 @@ function TimeGrid({
                       }`}
                     >
                       {t}
-                      {night && !disabled && (
-                        <IconMoon
-                          size={10}
-                          aria-hidden
-                          className={`absolute right-1 top-1 ${selected ? 'text-[#d9b36a]' : 'text-indigo-400'}`}
-                        />
-                      )}
+                      {!disabled &&
+                        (night ? (
+                          <IconMoon
+                            size={10}
+                            aria-label="tarif de nuit"
+                            className={`absolute right-1 top-1 ${selected ? 'text-[#d9b36a]' : 'text-indigo-400'}`}
+                          />
+                        ) : (
+                          <IconSun
+                            size={10}
+                            aria-label="tarif de jour"
+                            className={`absolute right-1 top-1 ${selected ? 'text-[#d9b36a]' : 'text-amber-500'}`}
+                          />
+                        ))}
                     </button>
                   );
                 })}
@@ -878,7 +836,6 @@ function TripTicket({
   dropoffText,
   serviceType,
   direction,
-  hours,
   selectedDate,
   selectedTime,
   returnDate,
@@ -895,7 +852,6 @@ function TripTicket({
   dropoffText: string;
   serviceType: 'transfer' | 'hourly';
   direction: 'one-way' | 'round-trip';
-  hours: number;
   selectedDate: Date | null;
   selectedTime: string;
   returnDate: Date | null;
@@ -914,7 +870,8 @@ function TripTicket({
   };
   const from = split(pickupText);
   const to = split(dropoffText);
-  const isRound = serviceType === 'transfer' && direction === 'round-trip';
+  const isForfait = serviceType === 'hourly';
+  const isRound = direction === 'round-trip';
   const topRef = useRef<HTMLDivElement>(null);
   const [notchY, setNotchY] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -930,10 +887,15 @@ function TripTicket({
 
   const stats: Array<{ label: string; value: string }> = [];
   if (selectedDate) stats.push({ label: 'Départ', value: `${formatShortDate(selectedDate)}${selectedTime ? ` · ${selectedTime}` : ''}` });
-  if (isRound && returnDate) stats.push({ label: 'Retour', value: `${formatShortDate(returnDate)}${returnTime ? ` · ${returnTime}` : ''}` });
-  if (serviceType === 'transfer' && quote) {
-    stats.push({ label: 'Distance', value: `${quote.distances.tp.toFixed(1).replace('.', ',')} km` });
-    stats.push({ label: 'Durée', value: `${Math.round(quote.duration)} min` });
+  if (isRound && isForfait) stats.push({ label: 'Retour', value: 'Le jour même' });
+  else if (isRound && returnDate) stats.push({ label: 'Retour', value: `${formatShortDate(returnDate)}${returnTime ? ` · ${returnTime}` : ''}` });
+  if (!isForfait && quote) {
+    stats.push(
+      isRound
+        ? { label: 'Distance aller + retour', value: formatKm(quote.distances.tp * 2) }
+        : { label: 'Distance', value: formatKm(quote.distances.tp) }
+    );
+    stats.push({ label: isRound ? 'Durée par sens' : 'Durée', value: `${Math.round(quote.duration)} min` });
   }
   if (step >= 3) {
     stats.push({ label: 'Passagers', value: String(totalPassengers) });
@@ -947,7 +909,7 @@ function TripTicket({
         <div className="flex items-center justify-between gap-3">
           <p className={OVERLINE}>Votre trajet</p>
           <span className="rounded-full bg-[#07111f] px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white">
-            {serviceType === 'hourly' ? `À disposition · ${formatHours(hours)}` : isRound ? 'Aller-retour' : 'Aller simple'}
+            {isForfait ? 'Forfait · ' : ''}{isRound ? 'Aller-retour' : 'Aller simple'}
           </span>
         </div>
 
@@ -960,15 +922,13 @@ function TripTicket({
             </p>
             {from.sub && <p className="mt-0.5 truncate text-xs text-stone-500">{from.sub}</p>}
           </div>
-          {(serviceType === 'transfer' || to.name) && (
-            <div className="relative">
-              <span aria-hidden className={`absolute -left-8 top-[7px] ${serviceType === 'transfer' ? DOT.destination : DOT.stop}`} />
-              <p className="text-[17px] font-semibold leading-tight">
-                {to.name || <span className="font-normal text-stone-300">Destination</span>}
-              </p>
-              {to.sub && <p className="mt-0.5 truncate text-xs text-stone-500">{to.sub}</p>}
-            </div>
-          )}
+          <div className="relative">
+            <span aria-hidden className={`absolute -left-8 top-[7px] ${DOT.destination}`} />
+            <p className="text-[17px] font-semibold leading-tight">
+              {to.name || <span className="font-normal text-stone-300">Destination</span>}
+            </p>
+            {to.sub && <p className="mt-0.5 truncate text-xs text-stone-500">{to.sub}</p>}
+          </div>
         </div>
 
         {stats.length > 0 && (
@@ -988,8 +948,10 @@ function TripTicket({
 
         <div className="flex items-end justify-between gap-4">
           <div>
-            <p className={OVERLINE}>Prix estimé</p>
-            {quoteLoading ? (
+            <p className={OVERLINE}>{isForfait ? 'Prix du forfait' : 'Prix estimé'}</p>
+            {isForfait ? (
+              <p className={`${DISPLAY} mt-1 text-[44px] leading-none`}>Sur demande</p>
+            ) : quoteLoading ? (
               <div
                 aria-label="Calcul du prix en cours"
                 className="mt-3 h-14 w-44 rounded-xl bg-[linear-gradient(90deg,#e7e5e4_25%,#f5f5f4_50%,#e7e5e4_75%)] bg-[length:200%_100%] motion-safe:animate-[shimmer_1.4s_linear_infinite]"
@@ -1005,8 +967,14 @@ function TripTicket({
               <p className={`${DISPLAY} mt-1 text-[68px] leading-none text-stone-300`}>—</p>
             )}
             <p className="mt-2 text-xs text-stone-500">
-              {tvaSettings.tvaApplicable ? 'Prix forfaitaire TTC' : 'Prix forfaitaire'}
-              {!tvaSettings.tvaApplicable && tvaSettings.tvaLegalMention ? ` — ${tvaSettings.tvaLegalMention}` : ''}
+              {isForfait ? (
+                'Communiqué par MobiService VTC'
+              ) : (
+                <>
+                  {tvaSettings.tvaApplicable ? 'Prix forfaitaire TTC' : 'Prix forfaitaire'}
+                  {!tvaSettings.tvaApplicable && tvaSettings.tvaLegalMention ? ` — ${tvaSettings.tvaLegalMention}` : ''}
+                </>
+              )}
             </p>
           </div>
           {quote && !quoteLoading && (
@@ -1021,7 +989,7 @@ function TripTicket({
           )}
         </div>
 
-        {!quote && !quoteLoading && (
+        {!isForfait && !quote && !quoteLoading && (
           <p className="mt-4 text-sm leading-relaxed text-stone-500">
             Renseignez le trajet, la date et l&apos;heure : le prix s&apos;affiche ici.
           </p>
@@ -1029,7 +997,7 @@ function TripTicket({
 
         <ul className="mt-5 space-y-2 text-sm text-stone-700">
           <li className="flex items-center gap-2.5">
-            <IconShieldCheck size={16} className="shrink-0 text-[#1f7a24]" /> Prix fixe garanti
+            <IconShieldCheck size={16} className="shrink-0 text-[#1f7a24]" /> {isForfait ? 'Prix confirmé avant le trajet' : 'Prix fixe garanti'}
           </li>
           <li className="flex items-center gap-2.5">
             <IconCalendar size={16} className="shrink-0 text-[#1f7a24]" /> Aucun paiement immédiat
@@ -1055,37 +1023,23 @@ function TripTicket({
 /* -------------------------- debug calculations sidebar -------------------- */
 
 function PricingDebugSidebar({
-  serviceType,
   direction,
-  hours,
   quote,
   quoteLoading,
   quoteError,
-  immobilisation,
   totalPrice,
   priceLabel,
-  includedKm,
 }: {
-  pickupPlace: Place | null;
-  dropoffPlace: Place | null;
-  serviceType: 'transfer' | 'hourly';
   direction: 'one-way' | 'round-trip';
-  hours: number;
-  selectedDate: Date | null;
-  selectedTime: string;
-  returnDate: Date | null;
-  returnTime: string;
   quote: Estimation | null;
   quoteLoading: boolean;
   quoteError: string | null;
-  immobilisation: { label: string; priceTTC: number } | null;
   totalPrice: number | null;
   priceLabel: string;
-  includedKm: number;
 }) {
   const [expanded, setExpanded] = useState(true);
 
-  const tvaLines = quote ? buildTvaLines(quote, serviceType, direction, immobilisation) : null;
+  const tvaLines = quote ? buildTvaLines(quote, direction) : null;
   const totals = tvaLines
     ? {
         ht: round2(tvaLines.reduce((sum, l) => sum + l.ht, 0)),
@@ -1142,23 +1096,22 @@ function PricingDebugSidebar({
                 <h3 className="flex items-center gap-2 text-base font-semibold text-white">
                   <IconRoute size={15} className="text-[#4BC449]" /> Le trajet
                 </h3>
-                {serviceType === 'hourly' ? (
-                  <>
-                    {row('Forfait choisi', formatHours(hours))}
-                    {row('Kilomètres inclus', `${includedKm} km maximum`)}
-                  </>
-                ) : (
-                  <>
-                    <p className="text-xs text-white/55">
-                      Le chauffeur part de son dépôt à Cluses, vient vous chercher, vous conduit, puis rentre au dépôt.
-                    </p>
-                    {row('Le chauffeur vient vous chercher', formatKm(quote.distances.ca_out))}
-                    {row(isRoundTrip ? 'Votre trajet (un sens)' : 'Votre trajet', formatKm(quote.distances.tp))}
-                    {row('Le chauffeur rentre au dépôt', formatKm(quote.distances.ca_return))}
-                    <div className="border-t border-white/10 pt-1.5">{row('Distance totale', formatKm(quote.distances.total), true)}</div>
-                    {quote.duration > 0 && row('Durée de votre trajet', `environ ${Math.round(quote.duration)} min`)}
-                  </>
-                )}
+                <p className="text-xs text-white/55">
+                  Le chauffeur part de son dépôt à Cluses, vient vous chercher, vous conduit, puis rentre au dépôt.
+                </p>
+                {row('Le chauffeur vient vous chercher', formatKm(quote.distances.ca_out))}
+                {row(isRoundTrip ? 'Votre trajet aller' : 'Votre trajet', formatKm(quote.distances.tp))}
+                {isRoundTrip && row('Votre trajet retour', formatKm(quote.distances.tp))}
+                {row('Le chauffeur rentre au dépôt', formatKm(quote.distances.ca_return))}
+                <div className="border-t border-white/10 pt-1.5">
+                  {row(
+                    isRoundTrip ? 'Distance totale (2 sens)' : 'Distance totale',
+                    formatKm(isRoundTrip ? (quote.distances.totalAR ?? quote.distances.total) : quote.distances.total),
+                    true
+                  )}
+                </div>
+                {quote.duration > 0 &&
+                  row(isRoundTrip ? 'Durée de votre trajet (par sens)' : 'Durée de votre trajet', `environ ${Math.round(quote.duration)} min`)}
               </section>
 
               {/* Tarif */}
@@ -1257,7 +1210,6 @@ function ReservationFlow() {
   const tvaSettings = useTvaSettings();
   const searchParams = useSearchParams();
   const initialType = searchParams.get('type') === 'hourly' ? 'hourly' : 'transfer';
-  const paramHours = parseFloat(searchParams.get('hours') || '2');
 
   const [step, setStep] = useState<Step>(1);
 
@@ -1267,9 +1219,6 @@ function ReservationFlow() {
   const [dropoffPlace, setDropoffPlace] = useState<Place | null>(null);
   const [serviceType, setServiceType] = useState<'transfer' | 'hourly'>(initialType);
   const [direction, setDirection] = useState<'one-way' | 'round-trip'>('one-way');
-  const [hours, setHours] = useState<number>(!isNaN(paramHours) && paramHours >= 0.5 && paramHours <= 24 ? paramHours : 2);
-  const [hourlyForfaits, setHourlyForfaits] = useState(DEFAULT_HOURLY_FORFAITS);
-  const includedKm = hourlyForfaits.find((f) => f.hours === hours)?.maxKm ?? Math.round(hours * 90);
 
   const [today] = useState(() => startOfDay(new Date()));
   const [viewMonth, setViewMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
@@ -1277,12 +1226,10 @@ function ReservationFlow() {
   const [selectedTime, setSelectedTime] = useState('');
   const [showTimePicker, setShowTimePicker] = useState(false);
 
-  const [returnChoice, setReturnChoice] = useState<'' | 'same' | 'next' | 'custom'>('');
-  const [returnDate, setReturnDate] = useState<Date | null>(null);
+  // Retour : nombre de jours après l'aller (J à J+3), uniquement pour un transfert
+  const [returnOffset, setReturnOffset] = useState<number | null>(null);
   const [returnTime, setReturnTime] = useState('');
-  const [returnViewMonth, setReturnViewMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
-  const [showReturnCalendar, setShowReturnCalendar] = useState(false);
-  const [showReturnTime, setShowReturnTime] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'' | 'cash' | 'card'>('');
 
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
@@ -1319,22 +1266,21 @@ function ReservationFlow() {
 
   const totalPassengers = adults + children + babies;
 
-  /* ----------------------- forfaits horaires (admin) ------------------------- */
+  // Trajet forfaitaire : une demande, MobiService VTC fixe le forfait et le prix
+  const isForfait = serviceType === 'hourly';
+  const isRoundTrip = direction === 'round-trip';
+  // Un forfait aller-retour se fait toujours le jour même
+  const returnDate = useMemo(() => {
+    if (direction !== 'round-trip' || !selectedDate) return null;
+    if (serviceType === 'hourly') return selectedDate;
+    return returnOffset === null ? null : addDays(selectedDate, returnOffset);
+  }, [direction, serviceType, selectedDate, returnOffset]);
 
+  // Retour le jour même : une heure de retour antérieure à l'aller n'est pas conservée
   useEffect(() => {
-    fetch('/api/pricing/forfaits')
-      .then((res) => res.json())
-      .then((data) => {
-        const list: Array<{ hours: number; maxKm: number }> = data?.forfaits ?? [];
-        if (!data?.success || list.length === 0) return;
-        setHourlyForfaits(list);
-        // Durée choisie absente de la liste : forfait le plus proche au-dessus (sinon le plus long)
-        setHours((h) => (list.some((f) => f.hours === h) ? h : (list.find((f) => f.hours >= h) ?? list[list.length - 1]).hours));
-      })
-      .catch(() => {
-        // Garde la liste par défaut
-      });
-  }, []);
+    if (returnOffset !== 0) return;
+    setReturnTime((time) => (time && selectedTime && time <= selectedTime ? '' : time));
+  }, [returnOffset, selectedTime]);
 
   /* ----------------------- retour en haut à chaque changement d'étape --------- */
 
@@ -1397,29 +1343,14 @@ function ReservationFlow() {
 
   /* ------------------------------ estimation prix ---------------------------- */
 
-  const returnDaysAfter: ReturnDaysAfter | null = useMemo(() => {
-    if (direction !== 'round-trip' || !selectedDate || !returnDate) return null;
-    const diff = Math.round((startOfDay(returnDate).getTime() - startOfDay(selectedDate).getTime()) / 86400000);
-    return diff >= 1 && diff <= 3 ? (diff as ReturnDaysAfter) : null;
-  }, [direction, selectedDate, returnDate]);
-
   useEffect(() => {
-    if (!pickupPlace || !selectedDate || !selectedTime) {
+    // Pas de prix affiché pour un forfait : c'est une demande
+    if (serviceType === 'hourly' || !pickupPlace || !dropoffPlace || !selectedDate || !selectedTime) {
       setQuote(null);
       setQuoteError(null);
       setQuoteLoading(false);
       return;
     }
-
-    if (serviceType === 'transfer' && !dropoffPlace) {
-      setQuote(null);
-      setQuoteError(null);
-      setQuoteLoading(false);
-      return;
-    }
-
-    const destination = dropoffPlace ?? pickupPlace;
-    if (!destination) return;
 
     const controller = new AbortController();
     setQuoteLoading(true);
@@ -1435,15 +1366,14 @@ function ReservationFlow() {
             pickupAddress: pickupPlace.label,
             pickupLat: pickupPlace.lat,
             pickupLng: pickupPlace.lng,
-            dropoffAddress: destination.label,
-            dropoffLat: destination.lat,
-            dropoffLng: destination.lng,
+            dropoffAddress: dropoffPlace.label,
+            dropoffLat: dropoffPlace.lat,
+            dropoffLng: dropoffPlace.lng,
             pickupDate: toISODate(selectedDate),
             pickupTime: selectedTime,
-            returnDate: serviceType === 'transfer' && direction === 'round-trip' && returnDate ? toISODate(returnDate) : undefined,
-            returnTime: serviceType === 'transfer' && direction === 'round-trip' && returnTime ? returnTime : undefined,
-            tripType: serviceType === 'hourly' ? 'one-way' : direction,
-            hours: serviceType === 'hourly' ? hours : undefined,
+            returnDate: returnDate ? toISODate(returnDate) : undefined,
+            returnTime: direction === 'round-trip' && returnTime ? returnTime : undefined,
+            tripType: direction,
             tollCost: 0,
             waitingMinutes: 0,
           }),
@@ -1468,22 +1398,14 @@ function ReservationFlow() {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [serviceType, pickupPlace, dropoffPlace, selectedDate, selectedTime, returnDate, returnTime, direction, hours]);
+  }, [serviceType, pickupPlace, dropoffPlace, selectedDate, selectedTime, returnDate, returnTime, direction]);
 
-  // Immobilisation MAD pour un A/R avec retour 1 à 3 jours après l'aller
-  const immobilisation = useMemo(() => {
-    const totalAR = quote?.distances.totalAR;
-    if (serviceType !== 'transfer' || !returnDaysAfter || typeof totalAR !== 'number') return null;
-    return getImmobilisationMAD(totalAR, returnDaysAfter);
-  }, [serviceType, quote, returnDaysAfter]);
+  // Pas d'aller-retour sous 90 km au total (CA + aller + retour + CA)
+  const arKm = quote?.distances.totalAR;
+  const arTooShort = !isForfait && isRoundTrip && typeof arKm === 'number' && arKm < ROUND_TRIP_MIN_KM;
+  const returnTooEarly = !isForfait && isRoundTrip && returnOffset === 0 && !!returnTime && returnTime <= selectedTime;
 
-  // A/R 1–3 jours interdit sous 25 km (forfait agglomération conseillé)
-  const arTooShort = useMemo(() => {
-    const totalAR = quote?.distances.totalAR;
-    return serviceType === 'transfer' && !!returnDaysAfter && typeof totalAR === 'number' && !isAR13DaysAllowed(totalAR);
-  }, [serviceType, quote, returnDaysAfter]);
-
-  const totalPrice = quote ? quote.pricing.totalTTC + (immobilisation?.priceTTC ?? 0) : null;
+  const totalPrice = quote ? quote.pricing.totalTTC : null;
 
   const priceLabel =
     totalPrice !== null
@@ -1493,23 +1415,17 @@ function ReservationFlow() {
   /* -------------------------------- navigation ------------------------------- */
 
   const canContinue = (s: Step) => {
-    if (s === 1) {
-      if (!pickupPlace) return false;
-      if (serviceType === 'transfer') return !!dropoffPlace;
-      if (serviceType === 'hourly') return hourlyForfaits.some((f) => f.hours === hours);
-      return true;
-    }
+    if (s === 1) return !!pickupPlace && !!dropoffPlace;
     if (s === 2) {
       if (!selectedDate || !selectedTime) return false;
-      if (serviceType === 'transfer' && direction === 'round-trip') {
-        if (!returnDate || !returnTime) return false;
-        if (arTooShort) return false;
-      }
+      if (isForfait) return true;
+      if (isRoundTrip && (arTooShort || !returnDate || !returnTime || returnTooEarly)) return false;
       return !!quote && !quoteLoading && !quoteError;
     }
     if (s === 3) return adults >= 1 && totalPassengers <= 4;
     return (
       acceptTerms &&
+      paymentMethod !== '' &&
       firstName.trim() !== '' &&
       lastName.trim() !== '' &&
       phone.trim().replace(/\D/g, '').length >= 9 &&
@@ -1541,7 +1457,7 @@ function ReservationFlow() {
     setSubmitError(null);
 
     try {
-      const destination = dropoffPlace ?? pickupPlace!;
+      const destination = dropoffPlace!;
 
       const payload = {
         pickupAddress: pickupPlace!.label,
@@ -1552,7 +1468,7 @@ function ReservationFlow() {
         dropoffLng: destination.lng,
         pickupDate: `${toISODate(selectedDate!)}T12:00:00.000Z`,
         pickupTime: selectedTime,
-        ...(serviceType === 'transfer' && direction === 'round-trip' && returnDate ? {
+        ...(!isForfait && isRoundTrip && returnDate ? {
           returnDate: `${toISODate(returnDate)}T12:00:00.000Z`,
           returnTime: returnTime,
         } : {}),
@@ -1562,39 +1478,35 @@ function ReservationFlow() {
         babies,
         luggage: suitcases,
         serviceType,
-        tripType: serviceType === 'hourly' ? 'one-way' : direction,
-        ...(serviceType === 'hourly' ? {
-          hours,
-          isForfait: true,
-          forfaitName: quote?.pricing.forfait?.name || `Forfait ${formatHours(hours)}`,
+        tripType: direction,
+        // Un forfait part sans prix ni mesures : le serveur mesure les distances, MobiService VTC fixe le prix
+        ...(quote ? {
+          tollCost: quote.pricing.tollInfo?.cost ?? 0,
+          distanceCA: quote.distances.ca_out,
+          distanceTP: quote.distances.tp,
+          distanceReturn: quote.distances.ca_return,
+          distance: quote.distances.tp,
+          duration: quote.duration,
+          isNightRate: quote.pricing.isNightRate,
+          rateType: quote.pricing.rateType,
+          totalPriceHT: quote.pricing.totalHT,
+          totalPriceTTC: quote.pricing.totalTTC,
+          tvaAmount: quote.pricing.tva,
         } : {}),
-        tollCost: quote?.pricing.tollInfo?.cost ?? 0,
         waitingMinutes: 0,
-        distanceCA: quote?.distances.ca_out ?? 0,
-        distanceTP: quote?.distances.tp ?? 0,
-        distanceReturn: quote?.distances.ca_return ?? 0,
-        distance: quote?.distances.tp ?? 0,
-        duration: quote?.duration ?? 0,
-        isNightRate: quote?.pricing.isNightRate ?? false,
-        rateType: quote?.pricing.rateType ?? '',
-        totalPriceHT: quote?.pricing.totalHT ?? 0,
-        totalPriceTTC: totalPrice ?? 0,
-        tvaAmount: quote?.pricing.tva ?? 0,
-        basePrice: serviceType === 'hourly' ? (totalPrice ?? 0) : (quote?.pricing.totalHT ?? 0),
+        basePrice: quote?.pricing.totalHT ?? 0,
         totalPrice: totalPrice ?? 0,
         notes: [
           note.trim() ? `Note client : ${note.trim()}` : null,
-          serviceType === 'hourly' ? `Trajet forfaitaire ${formatHours(hours)} (${includedKm} km inclus)` : null,
           babySeat ? 'Siège bébé demandé' : null,
           wheelchair ? 'Accessibilité PMR' : null,
           largeLuggage ? 'Bagage volumineux' : null,
-          immobilisation?.label ? `Immobilisation : ${immobilisation.label}` : null,
         ].filter(Boolean).join(' | '),
         guestName: `${firstName.trim()} ${lastName.trim()}`,
         guestEmail: email.trim(),
         guestPhone: phone.trim(),
         cgvAccepted: true,
-        paymentMethod: 'cash',
+        paymentMethod,
       };
 
       const res = await fetch('/api/bookings', {
@@ -1711,18 +1623,18 @@ function ReservationFlow() {
   const nextHint = (): string | null => {
     if (step === 1) {
       if (!pickupPlace) return pickupText.trim() ? 'Choisissez votre adresse de départ dans la liste' : 'Indiquez votre adresse de départ';
-      if (serviceType === 'transfer' && !dropoffPlace) {
-        return dropoffText.trim() ? 'Choisissez votre destination dans la liste' : 'Indiquez votre destination';
-      }
+      if (!dropoffPlace) return dropoffText.trim() ? 'Choisissez votre destination dans la liste' : 'Indiquez votre destination';
       return null;
     }
     if (step === 2) {
       if (!selectedDate) return 'Choisissez une date';
       if (!selectedTime) return 'Choisissez une heure';
-      if (serviceType === 'transfer' && direction === 'round-trip') {
+      if (isForfait) return null;
+      if (arTooShort) return 'Aller-retour impossible : voir le message ci-dessus';
+      if (isRoundTrip) {
         if (!returnDate) return 'Choisissez la date du retour';
         if (!returnTime) return 'Choisissez l’heure du retour';
-        if (arTooShort) return 'Retour trop proche : voir l’avertissement ci-dessus';
+        if (returnTooEarly) return 'Le retour doit être après l’aller';
       }
       if (quoteLoading) return 'Calcul du tarif en cours…';
       if (quoteError) return 'Estimation indisponible pour le moment';
@@ -1732,6 +1644,7 @@ function ReservationFlow() {
       if (!firstName.trim() || !lastName.trim()) return 'Indiquez votre prénom et votre nom';
       if (phone.trim().replace(/\D/g, '').length < 9) return 'Indiquez un numéro de téléphone valide';
       if (!email.trim() || !email.includes('@')) return 'Indiquez une adresse e-mail valide';
+      if (!paymentMethod) return 'Choisissez votre mode de règlement : espèces ou carte bancaire';
       if (!acceptTerms) return 'Acceptez les conditions générales pour réserver';
     }
     return null;
@@ -1761,7 +1674,6 @@ function ReservationFlow() {
       dropoffText={dropoffText}
       serviceType={serviceType}
       direction={direction}
-      hours={hours}
       selectedDate={selectedDate}
       selectedTime={selectedTime}
       returnDate={returnDate}
@@ -1776,24 +1688,14 @@ function ReservationFlow() {
     />
   );
 
-  const breakdown = (
+  const breakdown = isForfait ? null : (
     <PricingDebugSidebar
-      pickupPlace={pickupPlace}
-      dropoffPlace={dropoffPlace}
-      serviceType={serviceType}
       direction={direction}
-      hours={hours}
-      selectedDate={selectedDate}
-      selectedTime={selectedTime}
-      returnDate={returnDate}
-      returnTime={returnTime}
       quote={quote}
       quoteLoading={quoteLoading}
       quoteError={quoteError}
-      immobilisation={immobilisation}
       totalPrice={totalPrice}
       priceLabel={priceLabel}
-      includedKm={includedKm}
     />
   );
 
@@ -1902,54 +1804,33 @@ function ReservationFlow() {
                               aria-hidden
                               className="pointer-events-none absolute left-[27px] top-[34px] z-[5] h-[69px] border-l-2 border-dashed border-stone-300"
                             />
-                            {serviceType === 'transfer' ? (
-                              <AddressField
-                                dot="destination"
-                                label="Destination"
-                                placeholder="Où allez-vous ?"
-                                value={dropoffText}
-                                confirmed={!!dropoffPlace}
-                                onTextChange={(t) => {
-                                  setDropoffText(t);
-                                  setDropoffPlace(null);
-                                }}
-                                onSelect={(p) => {
-                                  setDropoffText(p.label);
-                                  setDropoffPlace(p);
-                                }}
-                              />
-                            ) : (
-                              <AddressField
-                                dot="stop"
-                                label="Arrêt final"
-                                placeholder="Par défaut : retour au point de départ"
-                                value={dropoffText}
-                                confirmed={!!dropoffPlace}
-                                optional
-                                onTextChange={(t) => {
-                                  setDropoffText(t);
-                                  setDropoffPlace(null);
-                                }}
-                                onSelect={(p) => {
-                                  setDropoffText(p.label);
-                                  setDropoffPlace(p);
-                                }}
-                              />
-                            )}
-                            {serviceType === 'transfer' && (
-                              <button
-                                type="button"
-                                onClick={swapAddresses}
-                                aria-label="Inverser départ et destination"
-                                className="absolute right-4 top-[50px] z-20 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:border-stone-400 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449]"
-                              >
-                                <IconArrowsUpDown size={16} />
-                              </button>
-                            )}
+                            <AddressField
+                              dot="destination"
+                              label="Destination"
+                              placeholder="Où allez-vous ?"
+                              value={dropoffText}
+                              confirmed={!!dropoffPlace}
+                              onTextChange={(t) => {
+                                setDropoffText(t);
+                                setDropoffPlace(null);
+                              }}
+                              onSelect={(p) => {
+                                setDropoffText(p.label);
+                                setDropoffPlace(p);
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={swapAddresses}
+                              aria-label="Inverser départ et destination"
+                              className="absolute right-4 top-[50px] z-20 flex h-9 w-9 items-center justify-center rounded-full border border-stone-200 bg-white text-stone-600 shadow-sm transition hover:border-stone-400 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449]"
+                            >
+                              <IconArrowsUpDown size={16} />
+                            </button>
                           </div>
                         </div>
                         <p className="mt-3 px-2 text-sm text-white/55">
-                          Choisissez une adresse dans la liste pour lancer le calcul du tarif.
+                          Choisissez chaque adresse dans la liste proposée.
                         </p>
                       </div>
 
@@ -1976,7 +1857,7 @@ function ReservationFlow() {
                           <div role="radiogroup" aria-label="Type de service" className="grid gap-3 sm:grid-cols-2">
                             {[
                               { id: 'transfer' as const, label: 'Transfert', desc: 'De A à B, au prix fixe', Icon: IconRoute },
-                              { id: 'hourly' as const, label: 'Trajet forfaitaire', desc: 'Taux horaire/km TTC, de 0h30 à 8h00', Icon: IconClockHour4 },
+                              { id: 'hourly' as const, label: 'Trajet forfaitaire', desc: 'Sur demande, de 0h30 à 8h00', Icon: IconClockHour4 },
                             ].map((t) => {
                               const on = serviceType === t.id;
                               return (
@@ -2014,63 +1895,46 @@ function ReservationFlow() {
                           </div>
                         </div>
 
-                        {serviceType === 'transfer' ? (
-                          <div>
-                            <PanelTitle>Direction</PanelTitle>
-                            <div role="radiogroup" aria-label="Direction" className="grid grid-cols-2 gap-1 rounded-2xl bg-stone-200/70 p-1">
-                              {[
-                                { id: 'one-way' as const, label: 'Aller simple', Icon: IconArrowRight },
-                                { id: 'round-trip' as const, label: 'Aller-retour', Icon: IconArrowsExchange },
-                              ].map((d) => (
-                                <button
-                                  key={d.id}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={direction === d.id}
-                                  onClick={() => setDirection(d.id)}
-                                  className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449] ${
-                                    direction === d.id ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600 hover:text-stone-900'
-                                  }`}
-                                >
-                                  <d.Icon size={17} />
-                                  {d.label}
-                                </button>
-                              ))}
-                            </div>
+                        <div>
+                          <PanelTitle>Direction</PanelTitle>
+                          <div role="radiogroup" aria-label="Direction" className="grid grid-cols-2 gap-1 rounded-2xl bg-stone-200/70 p-1">
+                            {[
+                              { id: 'one-way' as const, label: 'Aller simple', Icon: IconArrowRight },
+                              { id: 'round-trip' as const, label: 'Aller-retour', Icon: IconArrowsExchange },
+                            ].map((d) => (
+                              <button
+                                key={d.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={direction === d.id}
+                                onClick={() => setDirection(d.id)}
+                                className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449] ${
+                                  direction === d.id ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-600 hover:text-stone-900'
+                                }`}
+                              >
+                                <d.Icon size={17} />
+                                {d.label}
+                              </button>
+                            ))}
                           </div>
-                        ) : (
-                          <div>
-                            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                              <h2 className={OVERLINE}>Durée du trajet forfaitaire</h2>
-                              <span className="rounded-full bg-[#4BC449]/12 px-3 py-1 text-xs font-semibold text-[#1f7a24]">
-                                {formatHours(hours)} · {includedKm} km inclus
-                              </span>
-                            </div>
-                            <div role="radiogroup" aria-label="Durée" className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-                              {hourlyForfaits.map((f) => (
-                                <button
-                                  key={f.hours}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={hours === f.hours}
-                                  onClick={() => setHours(f.hours)}
-                                  className={`rounded-2xl border px-2 py-3 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449] ${
-                                    hours === f.hours
-                                      ? 'border-transparent bg-[#07111f] text-white shadow-[0_14px_30px_-14px_rgba(7,17,31,0.7)]'
-                                      : 'border-stone-200 bg-white text-stone-800 hover:border-stone-400'
-                                  }`}
-                                >
-                                  <span className="block text-base font-semibold tabular-nums">{formatHours(f.hours)}</span>
-                                  <span className={`mt-0.5 block text-[11px] ${hours === f.hours ? 'text-white/60' : 'text-stone-500'}`}>
-                                    {f.maxKm} km
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                            <p className="mt-4 rounded-2xl bg-stone-100 p-4 text-sm leading-relaxed text-stone-600">
-                              Chauffeur privé à disposition pendant {formatHours(hours)}, jusqu&apos;à {includedKm} km de trajet inclus.
+                          {isRoundTrip && (
+                            <p className="mt-3 text-sm text-stone-500">
+                              {isForfait
+                                ? 'Trajet forfaitaire : le retour a lieu le jour même.'
+                                : `Aller-retour à partir de ${ROUND_TRIP_MIN_KM} km au total, retour le jour même ou jusqu’à ${ROUND_TRIP_MAX_DAYS} jours après.`}
                             </p>
-                          </div>
+                          )}
+                        </div>
+
+                        {isForfait && (
+                          <p className="rounded-2xl bg-stone-100 p-4 text-sm leading-relaxed text-stone-600">
+                            Envoyez votre demande : MobiService VTC détermine votre forfait (de 0h30 à 8h00) selon la distance et
+                            vous communique le prix. La grille des forfaits est consultable dans la page{' '}
+                            <Link href="/tarifs" target="_blank" className="font-semibold text-[#1f7a24] underline underline-offset-4">
+                              Tarifs
+                            </Link>
+                            .
+                          </p>
                         )}
                       </div>
 
@@ -2089,8 +1953,8 @@ function ReservationFlow() {
                           </>
                         }
                         subtitle={
-                          serviceType === 'hourly'
-                            ? `Choisissez la date et l'heure de début de votre trajet forfaitaire (${formatHours(hours)}).`
+                          isForfait
+                            ? 'Choisissez la date et l’heure de prise en charge souhaitées.'
                             : 'Choisissez votre date et votre heure de départ.'
                         }
                       />
@@ -2107,12 +1971,6 @@ function ReservationFlow() {
                               onSelect={(d) => {
                                 setSelectedDate(d);
                                 setShowTimePicker(true);
-                                if (returnDate && returnDate < d) {
-                                  setReturnDate(null);
-                                  setReturnTime('');
-                                  setReturnChoice('');
-                                  setShowReturnTime(false);
-                                }
                               }}
                             />
                             {earliestPickup && (
@@ -2138,38 +1996,39 @@ function ReservationFlow() {
                         </div>
                       </div>
 
-                      {serviceType === 'transfer' && direction === 'round-trip' && selectedDate && selectedTime && (
+                      {arTooShort && (
+                        <div role="alert" className={`${PANEL} flex items-start gap-4`}>
+                          <IconAlertTriangle size={22} className="mt-0.5 shrink-0 text-amber-600" />
+                          <div>
+                            <p className="text-sm leading-relaxed text-stone-700">
+                              L&apos;aller-retour n&apos;est pas proposé en dessous de {ROUND_TRIP_MIN_KM} km au total (trajet du
+                              chauffeur compris). Le vôtre fait {formatKm(arKm!)}.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setDirection('one-way')}
+                              className="mt-3 inline-flex h-11 items-center gap-2 rounded-full bg-[#07111f] px-5 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449]"
+                            >
+                              Continuer en aller simple
+                              <IconArrowRight size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {!isForfait && isRoundTrip && !arTooShort && selectedDate && selectedTime && (
                         <div className={`${PANEL} space-y-5`}>
-                          <PanelTitle>Retour</PanelTitle>
-                          <div role="radiogroup" aria-label="Date de retour" className="space-y-2">
-                            {[
-                              { id: 'same' as const, label: 'Le même jour', detail: formatLongDate(selectedDate) },
-                              { id: 'next' as const, label: 'Le lendemain', detail: formatLongDate(addDays(selectedDate, 1)) },
-                              { id: 'custom' as const, label: 'Choisir une autre date', detail: '' },
-                            ].map((opt) => {
-                              const on = returnChoice === opt.id;
+                          <PanelTitle hint={`Au plus tard ${ROUND_TRIP_MAX_DAYS} jours après l’aller.`}>Retour</PanelTitle>
+                          <div role="radiogroup" aria-label="Date de retour" className="grid gap-2 sm:grid-cols-2">
+                            {Array.from({ length: ROUND_TRIP_MAX_DAYS + 1 }, (_, offset) => {
+                              const on = returnOffset === offset;
                               return (
                                 <button
-                                  key={opt.id}
+                                  key={offset}
                                   type="button"
                                   role="radio"
                                   aria-checked={on}
-                                  onClick={() => {
-                                    setReturnChoice(opt.id);
-                                    if (opt.id === 'same') {
-                                      setReturnDate(selectedDate);
-                                      setShowReturnTime(true);
-                                      setShowReturnCalendar(false);
-                                    } else if (opt.id === 'next') {
-                                      setReturnDate(addDays(selectedDate, 1));
-                                      setShowReturnTime(true);
-                                      setShowReturnCalendar(false);
-                                    } else {
-                                      setReturnViewMonth(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1));
-                                      setShowReturnCalendar(true);
-                                      setShowReturnTime(false);
-                                    }
-                                  }}
+                                  onClick={() => setReturnOffset(offset)}
                                   className={`flex w-full cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4BC449] ${
                                     on ? 'border-transparent bg-[#07111f] text-white' : 'border-stone-200 bg-white hover:border-stone-400'
                                   }`}
@@ -2182,54 +2041,51 @@ function ReservationFlow() {
                                     {on && <span className="h-2.5 w-2.5 rounded-full bg-[#4BC449]" />}
                                   </span>
                                   <span className="min-w-0">
-                                    <span className="block text-[15px] font-semibold">{opt.label}</span>
-                                    {opt.detail && (
-                                      <span className={`block text-xs ${on ? 'text-white/60' : 'text-stone-500'}`}>{opt.detail}</span>
-                                    )}
+                                    <span className="block text-[15px] font-semibold">
+                                      {offset === 0 ? 'Le même jour' : offset === 1 ? 'Le lendemain' : `${offset} jours après`}
+                                    </span>
+                                    <span className={`block text-xs ${on ? 'text-white/60' : 'text-stone-500'}`}>
+                                      {formatLongDate(addDays(selectedDate, offset))}
+                                    </span>
                                   </span>
                                 </button>
                               );
                             })}
                           </div>
 
-                          {showReturnCalendar && (
-                            <div className="rounded-2xl bg-stone-100/70 p-4">
-                              <Calendar
-                                compact
-                                viewMonth={returnViewMonth}
-                                onMonthChange={setReturnViewMonth}
-                                selected={returnDate}
-                                minDate={selectedDate}
-                                onSelect={(d) => {
-                                  setReturnDate(d);
-                                  setShowReturnTime(true);
-                                }}
-                              />
-                            </div>
-                          )}
-
-                          {showReturnTime && returnDate && (
+                          {returnDate && (
                             <div>
                               <h3 className={`${OVERLINE} mb-3`}>Heure de retour</h3>
                               <TimeGrid
                                 compact
                                 value={returnTime}
                                 onChange={setReturnTime}
-                                minDateTime={sameDay(returnDate, selectedDate) ? combineDateTime(selectedDate, selectedTime) : null}
+                                minDateTime={
+                                  returnOffset === 0
+                                    ? new Date(combineDateTime(selectedDate, selectedTime).getTime() + 30 * 60_000)
+                                    : null
+                                }
                                 day={returnDate}
                               />
+                              {returnTooEarly && (
+                                <p role="alert" className="mt-3 text-sm font-medium text-red-600">
+                                  L&apos;heure du retour doit être après l&apos;heure de l&apos;aller ({selectedTime}).
+                                </p>
+                              )}
                             </div>
                           )}
+                        </div>
+                      )}
 
-                          {arTooShort && (
-                            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                              <IconAlertTriangle size={18} className="mt-0.5 shrink-0 text-amber-600" />
-                              <p className="text-sm leading-relaxed text-amber-900">
-                                Ce trajet fait moins de 25 km au total. Pour un aller-retour avec retour 1 à 3 jours après
-                                l&apos;aller, nous vous conseillons le forfait agglomération (aller simple).
-                              </p>
-                            </div>
-                          )}
+                      {isForfait && selectedDate && selectedTime && (
+                        <div className="rounded-[28px] bg-[#0b1f3a] p-6 ring-1 ring-white/12 sm:p-8">
+                          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">Prix du forfait</p>
+                          <p className={`${DISPLAY} mt-2 text-[40px] leading-none`} style={{ color: GOLD }}>
+                            Sur demande
+                          </p>
+                          <p className="mt-3 text-sm leading-relaxed text-white/65">
+                            Aucun prix n&apos;est calculé en ligne : MobiService VTC fixe votre forfait et vous le communique par e-mail.
+                          </p>
                         </div>
                       )}
 
@@ -2253,9 +2109,7 @@ function ReservationFlow() {
                             <div>
                               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/50">Estimation du prix</p>
                               <p className="mt-1.5 text-sm text-white/65">
-                                {serviceType === 'hourly'
-                                  ? `Trajet forfaitaire ${formatHours(hours)} • ${quote.pricing.rateType}`
-                                  : `${direction === 'round-trip' ? 'Aller-retour' : 'Aller simple'} • ${quote.pricing.rateType}`}
+                                {`${isRoundTrip ? 'Aller-retour' : 'Aller simple'} • ${quote.pricing.rateType}`}
                               </p>
                             </div>
                             <div className="text-right">
@@ -2270,44 +2124,28 @@ function ReservationFlow() {
                           </div>
 
                           <div className="space-y-2.5 border-t border-white/10 px-6 py-5 text-sm sm:px-8">
-                            {serviceType === 'hourly' ? (
-                              <>
-                                <div className="flex items-center justify-between">
-                                  <span className="flex items-center gap-2 text-white/60">
-                                    <IconClock size={15} /> Durée du forfait
-                                  </span>
-                                  <span className="font-medium tabular-nums">{formatHours(hours)}</span>
-                                </div>
-                                <div className="flex items-center justify-between">
-                                  <span className="flex items-center gap-2 text-white/60">
-                                    <IconRoute size={15} /> Distance incluse
-                                  </span>
-                                  <span className="font-medium tabular-nums">Jusqu&apos;à {includedKm} km</span>
-                                </div>
-                              </>
-                            ) : (
-                              <>
-                                <div className="flex items-center justify-between">
-                                  <span className="flex items-center gap-2 text-white/60">
-                                    <IconRoute size={15} /> Distance passager
-                                  </span>
-                                  <span className="font-medium tabular-nums">
-                                    {quote.distances.tp.toFixed(1)} km • {Math.round(quote.duration)} min
-                                  </span>
-                                </div>
-                                {quote.pricing.tollInfo?.detected && (
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-white/60">Péages inclus</span>
-                                    <span className="font-medium tabular-nums">{formatEuro2(quote.pricing.tollInfo.totalIncluded)}</span>
-                                  </div>
-                                )}
-                                {immobilisation && immobilisation.priceTTC > 0 && (
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-white/60">Immobilisation</span>
-                                    <span className="font-medium">{immobilisation.label}</span>
-                                  </div>
-                                )}
-                              </>
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="flex items-center gap-2 text-white/60">
+                                <IconRoute size={15} /> {isRoundTrip ? 'Distance passager (aller + retour)' : 'Distance passager'}
+                              </span>
+                              <span className="font-medium tabular-nums">
+                                {formatKm(isRoundTrip ? quote.distances.tp * 2 : quote.distances.tp)}
+                                {!isRoundTrip && ` • ${Math.round(quote.duration)} min`}
+                              </span>
+                            </div>
+                            {!!quote.pricing.breakdown?.roundTripSupplement && (
+                              <div className="flex items-center justify-between">
+                                <span className="text-white/60">Supplément aller-retour inclus</span>
+                                <span className="font-medium tabular-nums">
+                                  {formatEuro2(quote.pricing.breakdown.roundTripSupplement)}
+                                </span>
+                              </div>
+                            )}
+                            {quote.pricing.tollInfo?.detected && (
+                              <div className="flex items-center justify-between">
+                                <span className="text-white/60">Péages inclus</span>
+                                <span className="font-medium tabular-nums">{formatEuro2(quote.pricing.tollInfo.totalIncluded)}</span>
+                              </div>
                             )}
                             {tvaSettings.tvaApplicable && tvaSettings.tvaDisplayClient && (
                               <div className="flex items-center justify-between">
@@ -2321,9 +2159,7 @@ function ReservationFlow() {
                             {[
                               { icon: IconShieldCheck, text: 'Prix fixe garanti' },
                               { icon: IconClock, text: "60 min d'annulation gratuite" },
-                              ...(serviceType === 'hourly'
-                                ? [{ icon: IconRoute, text: `${includedKm} km inclus` }]
-                                : [{ icon: IconClock, text: "10 min d'attente gratuits" }]),
+                              { icon: IconClock, text: "10 min d'attente gratuits" },
                               { icon: IconCalendar, text: 'Aucun paiement immédiat' },
                             ].map((chip) => (
                               <span
@@ -2468,7 +2304,7 @@ function ReservationFlow() {
                               </>
                             ) : (
                               <>
-                                Confirmer ma réservation
+                                {isForfait ? 'Confirmer ma demande' : 'Confirmer ma réservation'}
                                 <IconArrowRight size={18} />
                               </>
                             )}
@@ -2517,12 +2353,8 @@ function ReservationFlow() {
                               )}
                             </div>
                             <div className="relative">
-                              <span aria-hidden className={`absolute -left-8 top-[11px] ${serviceType === 'transfer' ? DOT.destination : DOT.stop}`} />
-                              <p className={`${DISPLAY} text-[28px] leading-tight`}>
-                                {serviceType === 'transfer' || dropoffText
-                                  ? dropoffText.split(',')[0] || pickupText.split(',')[0]
-                                  : 'Retour au point de départ'}
-                              </p>
+                              <span aria-hidden className={`absolute -left-8 top-[11px] ${DOT.destination}`} />
+                              <p className={`${DISPLAY} text-[28px] leading-tight`}>{dropoffText.split(',')[0]}</p>
                               {dropoffText.includes(',') && (
                                 <p className="mt-0.5 text-sm text-stone-500">{dropoffText.slice(dropoffText.indexOf(',') + 1).trim()}</p>
                               )}
@@ -2533,23 +2365,24 @@ function ReservationFlow() {
                             {[
                               {
                                 label: 'Service',
-                                value:
-                                  serviceType === 'hourly'
-                                    ? `Trajet forfaitaire (${formatHours(hours)})`
-                                    : direction === 'round-trip'
-                                      ? 'Transfert aller-retour'
-                                      : 'Transfert aller simple',
+                                value: `${isForfait ? 'Trajet forfaitaire' : 'Transfert'} ${isRoundTrip ? 'aller-retour' : 'aller simple'}`,
                               },
-                              ...(serviceType === 'hourly'
-                                ? [{ label: 'Durée & distance', value: `${formatHours(hours)} • jusqu’à ${includedKm} km inclus` }]
-                                : []),
                               { label: 'Date', value: selectedDate ? formatLongDate(selectedDate) : '—' },
                               { label: 'Heure', value: selectedTime || '—' },
-                              ...(serviceType === 'transfer' && direction === 'round-trip' && returnDate
-                                ? [{ label: 'Retour', value: `${formatShortDate(returnDate)}${returnTime ? ` à ${returnTime}` : ''}` }]
+                              ...(isRoundTrip && returnDate
+                                ? [{
+                                    label: 'Retour',
+                                    value: isForfait
+                                      ? 'Le jour même'
+                                      : `${formatShortDate(returnDate)}${returnTime ? ` à ${returnTime}` : ''}`,
+                                  }]
                                 : []),
-                              ...(serviceType === 'transfer' && quote
-                                ? [{ label: 'Distance', value: `${quote.distances.tp.toFixed(1)} km • ${Math.round(quote.duration)} min` }]
+                              ...(!isForfait && quote
+                                ? [
+                                    isRoundTrip
+                                      ? { label: 'Distance aller + retour', value: formatKm(quote.distances.tp * 2) }
+                                      : { label: 'Distance', value: `${formatKm(quote.distances.tp)} • ${Math.round(quote.duration)} min` },
+                                  ]
                                 : []),
                               { label: 'Passagers', value: passengersText() || '1 adulte' },
                               { label: 'Bagages', value: `${suitcases} valise${suitcases > 1 ? 's' : ''}` },
@@ -2562,9 +2395,9 @@ function ReservationFlow() {
                           </dl>
 
                           <div className="mt-6 flex items-center justify-between rounded-2xl bg-[#07111f] px-6 py-5 text-white">
-                            <span className="text-sm text-white/65">Prix estimé</span>
-                            <span className={`${DISPLAY} text-[44px] leading-none tabular-nums`} style={{ color: GOLD }}>
-                              {priceLabel}
+                            <span className="text-sm text-white/65">{isForfait ? 'Prix du forfait' : 'Prix estimé'}</span>
+                            <span className={`${DISPLAY} ${isForfait ? 'text-[30px]' : 'text-[44px]'} leading-none tabular-nums`} style={{ color: GOLD }}>
+                              {isForfait ? 'Sur demande' : priceLabel}
                             </span>
                           </div>
                         </div>
@@ -2604,6 +2437,48 @@ function ReservationFlow() {
                           </div>
                         </div>
 
+                        <fieldset className={PANEL}>
+                          <legend className="sr-only">Mode de règlement</legend>
+                          <PanelTitle hint="Le règlement se fait à bord, auprès du chauffeur. Aucun paiement en ligne.">
+                            Mode de règlement
+                          </PanelTitle>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            {[
+                              { id: 'cash' as const, label: 'Espèces', Icon: IconCash },
+                              { id: 'card' as const, label: 'Carte bancaire', Icon: IconCreditCard },
+                            ].map((m) => {
+                              const on = paymentMethod === m.id;
+                              return (
+                                <label
+                                  key={m.id}
+                                  className={`flex cursor-pointer items-center gap-4 rounded-2xl border p-4 transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#4BC449] ${
+                                    on ? 'border-transparent bg-[#07111f] text-white' : 'border-stone-200 bg-white hover:border-stone-400'
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name="payment-method"
+                                    value={m.id}
+                                    checked={on}
+                                    onChange={() => setPaymentMethod(m.id)}
+                                    className="sr-only"
+                                  />
+                                  <span
+                                    aria-hidden
+                                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
+                                      on ? 'border-[#4BC449]' : 'border-stone-300'
+                                    }`}
+                                  >
+                                    {on && <span className="h-2.5 w-2.5 rounded-full bg-[#4BC449]" />}
+                                  </span>
+                                  <m.Icon size={22} className={on ? 'text-[#d9b36a]' : 'text-stone-500'} />
+                                  <span className="text-[15px] font-semibold">{m.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+
                         <label className={`${PANEL} flex cursor-pointer items-start gap-4 !p-5 sm:!p-6`}>
                           <input
                             type="checkbox"
@@ -2638,11 +2513,11 @@ function ReservationFlow() {
                           {...navProps}
                           ok={canContinue(4) && !submitting}
                           next={handleBookingSubmit}
-                          lastLabel={submitting ? 'Envoi en cours…' : 'Réserver maintenant'}
+                          lastLabel={submitting ? 'Envoi en cours…' : isForfait ? 'Envoyer ma demande' : 'Réserver maintenant'}
                         />
 
                         <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 pb-2 text-xs text-white/45">
-                          <span className="flex items-center gap-1.5"><IconShieldCheck size={14} /> Paiement sécurisé</span>
+                          <span className="flex items-center gap-1.5"><IconShieldCheck size={14} /> Paiement à bord</span>
                           <span className="flex items-center gap-1.5"><IconCalendar size={14} /> Aucun paiement immédiat</span>
                           <span className="flex items-center gap-1.5"><IconClock size={14} /> Confirmation rapide</span>
                         </div>

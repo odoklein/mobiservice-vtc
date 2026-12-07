@@ -3,6 +3,7 @@ import { db } from '@/lib/db';
 import { companySettings } from '@/lib/db/schema';
 import { getAdminFromRequest } from '@/lib/auth/admin';
 import { eq } from 'drizzle-orm';
+import { isUnsetLegalId } from '@/lib/settings/company-settings';
 
 export async function GET(request: NextRequest) {
   const admin = await getAdminFromRequest();
@@ -37,7 +38,8 @@ export async function GET(request: NextRequest) {
       }
 
       if (setting.category === 'company') {
-        grouped.companySettings[setting.settingKey] = value;
+        // Les « XXX… » jamais remplis sont ignorés : le formulaire garde les vraies valeurs
+        if (!isUnsetLegalId(setting.settingKey, value)) grouped.companySettings[setting.settingKey] = value;
       } else if (setting.category === 'invoice' || setting.category === 'quote') {
         grouped.invoiceSettings[setting.settingKey] = value;
       }

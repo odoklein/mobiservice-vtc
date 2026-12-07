@@ -45,6 +45,7 @@ interface CompanySettings {
   postalCode: string;
   siret: string;
   tva: string;
+  evtc: string;
   phone: string;
   email: string;
   website: string;
@@ -129,8 +130,9 @@ export default function InvoiceSettingsPage() {
     address: '4 rue des artisans',
     city: 'Cluses',
     postalCode: '74300',
-    siret: 'XXX XXX XXX XXXXX',
-    tva: 'FRXX XXX XXX XXX',
+    siret: '902 726 900 00027',
+    tva: 'FR76902726900',
+    evtc: 'EVTC074250101',
     phone: '+33 (0)6 07 72 50 07',
     email: 'contact@mobiservice-vtc.fr',
     website: 'www.mobiservice-vtc.fr',
@@ -177,7 +179,7 @@ export default function InvoiceSettingsPage() {
       const response = await fetch('/api/admin/settings/invoices');
       if (response.ok) {
         const data = await response.json();
-        if (data.companySettings) setCompanySettings(data.companySettings);
+        if (data.companySettings) setCompanySettings((prev) => ({ ...prev, ...data.companySettings }));
         if (data.invoiceSettings) setInvoiceSettings((prev) => ({ ...prev, ...data.invoiceSettings }));
       }
     } catch (error) {
@@ -690,6 +692,17 @@ export default function InvoiceSettingsPage() {
                     id="tva"
                     value={companySettings.tva}
                     onChange={(e) => setCompanySettings({ ...companySettings, tva: e.target.value })}
+                    className="h-14 text-lg border-2 border-slate-200 focus:border-slate-500"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="evtc" className="text-base font-semibold text-slate-700 mb-2 block">
+                    N° registre VTC (EVTC)
+                  </Label>
+                  <Input
+                    id="evtc"
+                    value={companySettings.evtc}
+                    onChange={(e) => setCompanySettings({ ...companySettings, evtc: e.target.value })}
                     className="h-14 text-lg border-2 border-slate-200 focus:border-slate-500"
                   />
                 </div>

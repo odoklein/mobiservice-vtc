@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { bookings } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { FROM_EMAIL, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { isAwaitingForfaitPrice } from '@/lib/booking/trip-rules';
 
 // POST /api/admin/bookings/[id]/apply-discount - Driver applies a discount
 export async function POST(
@@ -48,6 +49,10 @@ export async function POST(
                 { success: false, error: 'Booking not found' },
                 { status: 404 }
             );
+        }
+
+        if (isAwaitingForfaitPrice(booking)) {
+            return NextResponse.json({ success: false, error: "Fixez d'abord le prix du forfait" }, { status: 400 });
         }
 
         // Calculate original price (before any previous discount)

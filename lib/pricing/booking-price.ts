@@ -1,5 +1,5 @@
 /**
- * Price saved with a booking.
+ * Price saved with a booking (a "trajet forfaitaire" request has none yet: see forfaitRequest).
  *
  * The browser only sends the trip (addresses, coordinates, dates, options). The price is
  * recomputed here with EXACTLY the same engine as the estimate the customer saw
@@ -10,11 +10,12 @@
 
 import {
   buildDateTime,
-  computeHourlyQuote,
   computeTransferQuote,
-  priceHourlyFromMeasures,
   priceTransferFromMeasures,
 } from '@/lib/pricing/transfer-quote';
+import { getRouteMatrix } from '@/lib/routing/mapbox';
+import { getDepot } from '@/lib/settings/depot-settings';
+import { isFrenchHoliday } from '@/lib/holidays';
 
 export interface BookingPriceInput {
   serviceType: 'transfer' | 'hourly' | string;
@@ -28,7 +29,6 @@ export interface BookingPriceInput {
   returnDate?: Date | string | null;
   returnTime?: string | null;
   waitingMinutes?: number;
-  hours?: number;
   // Fallback values measured by the browser
   distanceCA?: number;
   distanceTP?: number;
@@ -57,70 +57,49 @@ const hasCoords = (v: BookingPriceInput) =>
 const hasMeasures = (v: BookingPriceInput) =>
   [v.distanceCA, v.distanceTP, v.distanceReturn].every((d) => typeof d === 'number' && isFinite(d) && d >= 0);
 
+/** Demande de forfait : on mesure les distances (CA, TP, retour) et on laisse le prix à zéro. */
+async function forfaitRequest(v: BookingPriceInput, pickupDateTime: Date): Promise<ServerPrice> {
+  let measures: ServerPrice['measures'];
+  if (hasCoords(v)) {
+    try {
+      const depot = await getDepot();
+      const segments = await getRouteMatrix(
+        { lat: depot.lat, lng: depot.lng },
+        { lat: v.pickupLat!, lng: v.pickupLng! },
+        { lat: v.dropoffLat!, lng: v.dropoffLng! }
+      );
+      measures = {
+        distanceCA: segments.distanceCA,
+        distanceTP: segments.distanceTP,
+        // A/R : le client revient à son point de départ, le chauffeur rentre donc depuis là
+        distanceReturn: v.tripType === 'round-trip' ? segments.distanceCA : segments.distanceReturn,
+        duration: segments.durationTP,
+      };
+    } catch (error) {
+      console.warn('[BOOKING] Routing unavailable for forfait request:', error);
+    }
+  }
+  const hour = pickupDateTime.getHours();
+  return {
+    totalPrice: 0,
+    totalPriceHT: 0,
+    tva: 0,
+    currency: 'EUR',
+    isNightRate: hour >= 20 || hour < 7 || pickupDateTime.getDay() === 0 || isFrenchHoliday(pickupDateTime),
+    rateType: 'Forfait sur demande',
+    isForfait: true,
+    breakdown: {},
+    measures,
+    source: measures ? 'server-routing' : 'browser-measures',
+  };
+}
+
 export async function recomputeBookingPrice(v: BookingPriceInput): Promise<ServerPrice> {
   const pickupDateTime = buildDateTime(v.pickupDate, v.pickupTime);
   if (!pickupDateTime) throw new Error('Invalid pickup date/time');
 
-  if (v.serviceType === 'hourly') {
-    const hours = v.hours ?? 2;
-    let quote: Awaited<ReturnType<typeof priceHourlyFromMeasures>>;
-    let source: ServerPrice['source'] = 'server-routing';
-    let duration = v.duration ?? 0;
-    if (hasCoords(v)) {
-      try {
-        const q = await computeHourlyQuote({
-          pickup: { lat: v.pickupLat!, lng: v.pickupLng! },
-          dropoff: { lat: v.dropoffLat!, lng: v.dropoffLng! },
-          pickupDateTime,
-          hours,
-        });
-        quote = q.result;
-        duration = q.measures.duration;
-      } catch (error) {
-        console.warn('[BOOKING] Routing unavailable, using browser measures for hourly price:', error);
-        if (!hasMeasures(v)) throw error;
-        source = 'browser-measures';
-        quote = await priceHourlyFromMeasures({
-          hours,
-          pickupDateTime,
-          distanceCA: v.distanceCA!,
-          distanceTP: v.distanceTP!,
-          distanceReturn: v.distanceReturn!,
-          duration,
-        });
-      }
-    } else if (hasMeasures(v)) {
-      source = 'browser-measures';
-      quote = await priceHourlyFromMeasures({
-        hours,
-        pickupDateTime,
-        distanceCA: v.distanceCA!,
-        distanceTP: v.distanceTP!,
-        distanceReturn: v.distanceReturn!,
-        duration,
-      });
-    } else {
-      throw new Error('Missing coordinates for hourly price');
-    }
-
-    return {
-      totalPrice: quote.pricing.totalTTC,
-      totalPriceHT: quote.pricing.totalHT,
-      tva: quote.pricing.tva,
-      currency: 'EUR',
-      isNightRate: quote.pricing.isNightRate,
-      rateType: quote.pricing.rateType,
-      isForfait: true,
-      breakdown: quote.pricing.breakdown ?? {},
-      measures: {
-        distanceCA: quote.distances.ca_out,
-        distanceTP: quote.distances.tp,
-        distanceReturn: quote.distances.ca_return,
-        duration: quote.duration,
-      },
-      source,
-    };
-  }
+  // Trajet forfaitaire : une demande sans prix. MobiService VTC fixe le forfait ensuite.
+  if (v.serviceType === 'hourly') return forfaitRequest(v, pickupDateTime);
 
   // ----- Transfer (A/S or A/R) -----
   const tripType = v.tripType === 'round-trip' ? 'round-trip' : 'one-way';
@@ -204,6 +183,7 @@ export async function recomputeBookingPrice(v: BookingPriceInput): Promise<Serve
       rateOut: pricing.breakdown.rateOut,
       rateReturn: pricing.breakdown.rateReturn,
       isMixedRate: pricing.isMixedRate,
+      roundTripSupplement: pricing.breakdown.roundTripSupplement || undefined,
       tvaDetails: pricing.debugInfo.tvaDetails,
     },
     measures,

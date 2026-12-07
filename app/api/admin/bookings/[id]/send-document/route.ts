@@ -6,6 +6,7 @@ import { getAdminFromRequest } from '@/lib/auth/admin';
 import { FROM_EMAIL, sendEmailOrThrow } from '@/lib/email/resend';
 import { DRIVER_RECIPIENTS } from '@/lib/constants';
 import { PDF_TYPES, isPdfType, renderBookingPdf } from '@/lib/pdf/render-booking-pdf';
+import { describeReturn, isAwaitingForfaitPrice } from '@/lib/booking/trip-rules';
 
 export async function POST(
     request: NextRequest,
@@ -43,6 +44,12 @@ export async function POST(
         }
         const booking = pdf.booking;
         const documentName = PDF_TYPES[type].label;
+        const retour = describeReturn(booking);
+
+        // Pas de document sans prix envoyé au client
+        if (recipient === 'client' && isAwaitingForfaitPrice(booking)) {
+            return NextResponse.json({ success: false, message: "Fixez d'abord le prix du forfait" }, { status: 400 });
+        }
 
         // Déterminer le destinataire
         let recipientEmail = '';
@@ -95,6 +102,7 @@ export async function POST(
                 Date: ${new Date(booking.pickupDate).toLocaleDateString('fr-FR')} à ${booking.pickupTime}<br>
                 De: ${booking.pickupAddress}<br>
                 À: ${booking.dropoffAddress}<br>
+                ${retour ? `Retour: ${retour}<br>` : ''}
                 ${booking.passengers} passager(s) | ${booking.luggage} bagage(s)
             </p>
         </div>
@@ -125,7 +133,7 @@ Votre ${documentName.toLowerCase()} pour la réservation #${bookingId} est dispo
 Détails de la réservation:
 - Date: ${new Date(booking.pickupDate).toLocaleDateString('fr-FR')} à ${booking.pickupTime}
 - De: ${booking.pickupAddress}
-- À: ${booking.dropoffAddress}
+- À: ${booking.dropoffAddress}${retour ? `\n- Retour: ${retour}` : ''}
 - ${booking.passengers} passager(s) | ${booking.luggage} bagage(s)
 
 Le document est joint à cet email (PDF).

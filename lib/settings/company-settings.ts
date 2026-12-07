@@ -11,6 +11,10 @@ export interface CompanySettings {
   postalCode: string;
   siret: string;
   tva: string;
+  /** N° d'inscription au registre des exploitants VTC. */
+  evtc: string;
+  /** Dénomination de l'exploitant, telle qu'inscrite au registre VTC. */
+  legalName: string;
   phone: string;
   email: string;
   website?: string;
@@ -50,14 +54,26 @@ const DEFAULT_COMPANY_SETTINGS: CompanySettings = {
   address: '4 rue des artisans',
   city: 'Cluses',
   postalCode: '74300',
-  siret: 'XXX XXX XXX XXXXX',
-  tva: 'FRXX XXX XXX XXX',
+  siret: '902 726 900 00027',
+  tva: 'FR76902726900',
+  evtc: 'EVTC074250101',
+  legalName: 'MOBI SERVICE VTC',
   phone: '+33 (0)6 07 72 50 07',
   email: 'contact@mobiservice-vtc.fr',
   website: 'www.mobiservice-vtc.fr',
   paymentTerms: 'Paiement à réception de facture',
   footerText: 'MobiService VTC - Transport premium en Haute-Savoie',
 };
+
+/**
+ * Identifiants légaux jamais renseignés (vides ou « XXX… », enregistrés par l'ancienne
+ * migration) : la valeur par défaut doit alors s'appliquer.
+ */
+const LEGAL_ID_KEYS = ['siret', 'tva', 'evtc', 'legalName'];
+
+export function isUnsetLegalId(key: string, value: unknown): boolean {
+  return LEGAL_ID_KEYS.includes(key) && (!String(value ?? '').trim() || /XX/.test(String(value)));
+}
 
 /**
  * Valeurs par défaut pour les paramètres de facturation
@@ -89,7 +105,7 @@ export async function getCompanySettings(): Promise<CompanySettings> {
     const settings: Partial<CompanySettings> = {};
 
     for (const setting of allSettings) {
-      if (setting.category === 'company') {
+      if (setting.category === 'company' && !isUnsetLegalId(setting.settingKey, setting.settingValue)) {
         let value: any = setting.settingValue;
 
         // Parse selon le type
@@ -204,7 +220,7 @@ export async function getAllSettings(): Promise<{
 
       // Dispatcher selon la catégorie
       if (setting.category === 'company') {
-        (companyData as any)[setting.settingKey] = value;
+        if (!isUnsetLegalId(setting.settingKey, value)) (companyData as any)[setting.settingKey] = value;
       } else if (setting.category === 'invoice' || setting.category === 'quote') {
         (invoiceData as any)[setting.settingKey] = value;
       }

@@ -8,6 +8,17 @@ import { DRIVER, DRIVER_RECIPIENTS } from '@/lib/constants';
 import { recomputeBookingPrice, type ServerPrice } from '@/lib/pricing/booking-price';
 import { FROM_EMAIL, sendEmailOrThrow, EMAIL_ENABLED } from '@/lib/email/resend';
 import { checkLeadTime, parisDateTime } from '@/lib/booking/ca-lead-time';
+import {
+  describeReturn,
+  driverKm,
+  forfaitLabel,
+  passengerKm,
+  paymentLabel,
+  roundTripDistanceKm,
+  roundTripProblem,
+  suggestForfait,
+} from '@/lib/booking/trip-rules';
+import { getPricingConfig } from '@/lib/services/pricing-service';
 
 // Échappe le texte saisi par le client avant insertion dans l'e-mail HTML du chauffeur
 const esc = (value: unknown): string =>
@@ -59,6 +70,32 @@ export async function POST(request: NextRequest) {
     // Distances measured server-side replace the browser's values
     const measured = serverCalculatedPrice.measures;
 
+    // Trajet forfaitaire : une demande, MobiService VTC fixe le forfait et le prix ensuite
+    const isForfaitRequest = validatedData.serviceType === 'hourly';
+    const isRoundTrip = validatedData.tripType === 'round-trip';
+
+    // Aller-retour : mêmes règles que la page de réservation (90 km minimum, retour J à J+3)
+    if (isRoundTrip && !isForfaitRequest) {
+      const ca = measured?.distanceCA ?? validatedData.distanceCA;
+      const tp = measured?.distanceTP ?? validatedData.distanceTP;
+      const problem = roundTripProblem({
+        pickupDate: validatedData.pickupDate,
+        pickupTime: validatedData.pickupTime,
+        returnDate: validatedData.returnDate,
+        returnTime: validatedData.returnTime,
+        totalKm: ca != null && tp != null ? roundTripDistanceKm(ca, tp) : null,
+      });
+      if (problem) {
+        return NextResponse.json({ success: false, error: problem }, { status: 400 });
+      }
+    }
+
+    // Retour : un forfait aller-retour se fait toujours le jour même
+    const returnDate = !isRoundTrip
+      ? null
+      : new Date((isForfaitRequest ? validatedData.pickupDate : validatedData.returnDate) as string | Date);
+    const returnTime = isRoundTrip && !isForfaitRequest ? validatedData.returnTime || null : null;
+
     // Délai minimum de réservation, vérifié côté serveur (selon la distance dépôt → prise en charge)
     const pickupAt = parisDateTime(validatedData.pickupDate as any, validatedData.pickupTime);
     const caKm = measured?.distanceCA ?? validatedData.distanceCA;
@@ -105,8 +142,8 @@ export async function POST(request: NextRequest) {
         dropoffLng: validatedData.dropoffLng?.toString(),
         pickupDate: validatedData.pickupDate,
         pickupTime: validatedData.pickupTime,
-        returnDate: validatedData.returnDate ? new Date(validatedData.returnDate as string | Date) : null,
-        returnTime: validatedData.returnTime || null,
+        returnDate,
+        returnTime,
         passengers: validatedData.passengers,
         luggage: validatedData.luggage,
         serviceType: validatedData.serviceType,
@@ -115,7 +152,7 @@ export async function POST(request: NextRequest) {
         // Trip metrics
         distance: (measured?.distanceTP ?? validatedData.distance)?.toString(),
         duration: measured?.duration ?? validatedData.duration,
-        hours: validatedData.hours,
+        hours: null, // le forfait est choisi par MobiService VTC
 
         // 3-segment distances (CA/TP system)
         distanceCA: (measured?.distanceCA ?? validatedData.distanceCA)?.toString(),
@@ -128,14 +165,16 @@ export async function POST(request: NextRequest) {
 
         // Forfait info (from server calculation)
         isForfait: serverCalculatedPrice.isForfait || false,
-        forfaitName: serverCalculatedPrice.breakdown?.forfaitName || validatedData.forfaitName,
+        forfaitName: isForfaitRequest ? null : serverCalculatedPrice.breakdown?.forfaitName || validatedData.forfaitName,
 
         // Price breakdown (from server calculation)
-        baseFare: serverCalculatedPrice.breakdown?.baseFare?.toString() || validatedData.baseFare?.toString(),
-        distanceCharge: serverCalculatedPrice.breakdown?.distanceCharge?.toString() || validatedData.distanceCharge?.toString(),
-        hourlyCharge: serverCalculatedPrice.breakdown?.hourlyCharge?.toString() || validatedData.hourlyCharge?.toString(),
-        waitingCharge: serverCalculatedPrice.breakdown?.waitingCharge?.toString() || validatedData.waitingCharge?.toString(),
-        forfaitDiscount: serverCalculatedPrice.breakdown?.forfaitDiscount?.toString() || validatedData.forfaitDiscount?.toString(),
+        ...(!isForfaitRequest && {
+          baseFare: serverCalculatedPrice.breakdown?.baseFare?.toString() || validatedData.baseFare?.toString(),
+          distanceCharge: serverCalculatedPrice.breakdown?.distanceCharge?.toString() || validatedData.distanceCharge?.toString(),
+          hourlyCharge: serverCalculatedPrice.breakdown?.hourlyCharge?.toString() || validatedData.hourlyCharge?.toString(),
+          waitingCharge: serverCalculatedPrice.breakdown?.waitingCharge?.toString() || validatedData.waitingCharge?.toString(),
+          forfaitDiscount: serverCalculatedPrice.breakdown?.forfaitDiscount?.toString() || validatedData.forfaitDiscount?.toString(),
+        }),
 
         // Final prices (HT/TTC)
         totalPriceHT: totalPriceHT.toString(),
@@ -153,7 +192,8 @@ export async function POST(request: NextRequest) {
         notes: validatedData.notes,
         // Le site annonce un paiement à bord : on enregistre ce qui est envoyé (sinon « carte » par défaut)
         paymentMethod: validatedData.paymentMethod === 'card' ? 'stripe' : 'cash',
-        status: 'quote_sent', // Changed from 'pending' to 'quote_sent' for Devis workflow
+        // Forfait : en attente du prix ; sinon le devis part directement
+        status: isForfaitRequest ? 'quote_pending' : 'quote_sent',
         paymentStatus: 'pending',
       })
       .returning();
@@ -161,12 +201,19 @@ export async function POST(request: NextRequest) {
     // Send email notification to driver
     if (EMAIL_ENABLED && DRIVER.email) {
       try {
+        const row = (label: string, value: string) =>
+          `<p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>${label} :</strong> ${value}</p>`;
+        const retour = describeReturn(booking);
+        const kmClient = passengerKm(booking);
+        const kmTotal = driverKm(booking);
+        const suggestion = isForfaitRequest ? suggestForfait((await getPricingConfig()).forfaits, kmTotal) : null;
+        const title = isForfaitRequest ? 'Demande de forfait' : 'Demande de devis';
 
         await sendEmailOrThrow({
           from: FROM_EMAIL,
           to: DRIVER_RECIPIENTS,
           replyTo: validatedData.guestEmail || undefined,
-          subject: `📄 Nouvelle demande de devis #${booking.id} - ${esc(validatedData.guestName)}`,
+          subject: `📄 Nouvelle ${title.toLowerCase()} #${booking.id} - ${esc(validatedData.guestName)}`,
           html: `<!DOCTYPE html>
             <html>
             <head>
@@ -177,11 +224,11 @@ export async function POST(request: NextRequest) {
             <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff;">
               <div style="background: #0A0A0A; padding: 32px; text-align: center;">
                 <h1 style="color: #5CD85A; margin: 0; font-size: 28px;">MobiService VTC</h1>
-                <p style="color: #ffffff; margin: 8px 0 0 0; font-size: 16px;">Nouvelle demande de devis</p>
+                <p style="color: #ffffff; margin: 8px 0 0 0; font-size: 16px;">Nouvelle ${title.toLowerCase()}</p>
               </div>
               <div style="padding: 32px;">
                 <p style="font-size: 18px; font-weight: bold; color: #0A0A0A; margin: 0 0 24px 0;">
-                  📄 Demande de devis #${booking.id}
+                  📄 ${title} #${booking.id}
                 </p>
                 
                 <div style="background: #f9f9f9; padding: 20px; border-radius: 8px; margin: 24px 0;">
@@ -197,25 +244,29 @@ export async function POST(request: NextRequest) {
                   <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Heure :</strong> ${validatedData.pickupTime}</p>
                   <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Départ :</strong> ${esc(validatedData.pickupAddress)}</p>
                   <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Arrivée :</strong> ${esc(validatedData.dropoffAddress)}</p>
-                  <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Type :</strong> ${validatedData.tripType === 'round-trip' ? 'Aller-Retour (A/R)' : 'Aller Simple (A/S)'}</p>
+                  <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Type :</strong> ${isForfaitRequest ? 'Trajet forfaitaire, ' : ''}${isRoundTrip ? 'Aller-Retour (A/R)' : 'Aller Simple (A/S)'}</p>
+                  ${retour ? row('Retour', retour) : ''}
                   <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Passagers :</strong> ${validatedData.passengers}</p>
                   <p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Bagages :</strong> ${validatedData.luggage}</p>
-                  ${(measured?.distanceTP ?? validatedData.distance) ? `<p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Distance :</strong> ${measured?.distanceTP ?? validatedData.distance} km</p>` : ''}
+                  ${kmClient ? row('Distance client', `${kmClient} km${isRoundTrip ? ' (aller + retour)' : ''}`) : ''}
+                  ${kmTotal ? row('Distance totale chauffeur', `${kmTotal} km (approche et retour dépôt compris)`) : ''}
                   ${validatedData.duration ? `<p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>Durée estimée :</strong> ~${validatedData.duration} min</p>` : ''}
                 </div>
 
                 <div style="background: #e8f8e7; padding: 20px; border-radius: 8px; margin: 24px 0; text-align: center;">
-                  <p style="margin: 0 0 8px 0; font-weight: bold; font-size: 16px;">💰 Estimation</p>
-                  <p style="margin: 0; font-size: 24px; font-weight: bold; color: #0A0A0A;">${totalPriceTTC}€ TTC</p>
+                  <p style="margin: 0 0 8px 0; font-weight: bold; font-size: 16px;">💰 ${isForfaitRequest ? 'Forfait à fixer' : 'Estimation'}</p>
+                  <p style="margin: 0; font-size: 24px; font-weight: bold; color: #0A0A0A;">${isForfaitRequest ? 'Prix à fixer' : `${totalPriceTTC}€ TTC`}</p>
+                  ${suggestion ? `<p style="margin: 8px 0 0 0; font-size: 13px; color: #333;">Forfait suggéré d'après le kilométrage : ${forfaitLabel(suggestion.hours, suggestion.maxKm)}</p>` : ''}
+                  ${isForfaitRequest ? `<p style="margin: 8px 0 0 0; font-size: 13px; color: #333;">Fixez le forfait depuis la fiche de la réservation : le client recevra alors son prix.</p>` : ''}
                   ${serverCalculatedPrice.rateType ? `<p style="margin: 8px 0 0 0; font-size: 12px; color: #666;">${esc(serverCalculatedPrice.rateType)}</p>` : ''}
                 </div>
 
                 <div style="background: #fff3cd; padding: 15px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #ffc107;">
                   <p style="margin: 0; font-size: 14px; color: #856404;">
-                    <strong>⚠️ Statut :</strong> ${booking.status === 'quote_sent' ? 'Devis envoyé' : booking.status}
+                    <strong>⚠️ Statut :</strong> ${isForfaitRequest ? 'En attente de votre prix' : booking.status === 'quote_sent' ? 'Devis envoyé' : booking.status}
                   </p>
                   <p style="margin: 8px 0 0 0; font-size: 14px; color: #856404;">
-                    <strong>💳 Paiement :</strong> ${booking.paymentStatus === 'pending' ? 'En attente' : booking.paymentStatus}
+                    <strong>💳 Règlement choisi :</strong> ${paymentLabel(booking.paymentMethod)}
                   </p>
                 </div>
 

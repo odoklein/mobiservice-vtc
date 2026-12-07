@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BRAND, CONTACT, DRIVER, VTC_DEPOT } from '@/lib/constants';
+import { describeReturn, isAwaitingForfaitPrice, passengerKm, paymentLabel } from '@/lib/booking/trip-rules';
 import {
     IconArrowLeft,
     IconLoader2,
@@ -35,6 +36,11 @@ interface QuoteData {
     dropoffAddress: string;
     pickupDate: string;
     pickupTime: string;
+    returnDate: string | null;
+    returnTime: string | null;
+    paymentMethod: string | null;
+    forfaitName: string | null;
+    distanceTP: string | null;
     passengers: number;
     luggage: number;
     serviceType: string;
@@ -207,9 +213,21 @@ export default function QuotePage() {
         );
     }
 
-    const statusConfig = getStatusConfig(quote.status);
-    const StatusIcon = statusConfig.icon;
     const isPending = ['quote_pending', 'quote_sent', 'quote_modified'].includes(quote.status);
+    // Trajet forfaitaire dont MobiService VTC n'a pas encore fixé le prix
+    const awaitingPrice = isAwaitingForfaitPrice(quote);
+    const baseStatus = getStatusConfig(quote.status);
+    const statusConfig =
+        awaitingPrice && isPending
+            ? {
+                  ...baseStatus,
+                  label: 'Prix en cours de calcul',
+                  description: 'MobiService VTC détermine votre forfait. Vous recevrez le prix par email.',
+              }
+            : baseStatus;
+    const StatusIcon = statusConfig.icon;
+    const retour = describeReturn(quote);
+    const km = passengerKm(quote);
     const isConfirmed = quote.status === 'confirmed';
     const isRefused = ['refused', 'quote_refused'].includes(quote.status);
 
@@ -339,6 +357,16 @@ export default function QuotePage() {
                                 </div>
                             </div>
 
+                            {retour && (
+                                <div className="flex items-start gap-3">
+                                    <IconRefresh className="h-5 w-5 text-[#5CD85A] mt-0.5" />
+                                    <div>
+                                        <p className="text-sm text-gray-500">Retour</p>
+                                        <p className="font-medium">{retour}</p>
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="flex items-start gap-3">
                                 <IconMapPin className="h-5 w-5 text-[#5CD85A] mt-0.5" />
                                 <div>
@@ -358,12 +386,17 @@ export default function QuotePage() {
                             {/* Trip Info */}
                             <div className="grid grid-cols-2 gap-4 pt-4 border-t border-gray-100">
                                 <div>
-                                    <p className="text-sm text-gray-500">Distance estimée</p>
-                                    <p className="font-medium">{Math.round(parseFloat(quote.distance || '0'))} km</p>
+                                    <p className="text-sm text-gray-500">
+                                        Distance estimée{retour ? ' (aller + retour)' : ''}
+                                    </p>
+                                    <p className="font-medium">{km ? `${Math.round(km)} km` : '—'}</p>
                                 </div>
                                 <div>
                                     <p className="text-sm text-gray-500">Type de trajet</p>
-                                    <p className="font-medium">{quote.tripType === 'round-trip' ? 'Aller-Retour' : 'Aller Simple'}</p>
+                                    <p className="font-medium">
+                                        {quote.serviceType === 'hourly' ? 'Forfaitaire, ' : ''}
+                                        {quote.tripType === 'round-trip' ? 'Aller-Retour' : 'Aller Simple'}
+                                    </p>
                                 </div>
                                 <div>
                                     <p className="text-sm text-gray-500">Passagers</p>
@@ -381,18 +414,23 @@ export default function QuotePage() {
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-white/60 text-sm">
-                                        {isConfirmed ? 'Montant à régler' : 'Estimation'}
-                                        {quote.isNightRate ? ' (Tarif nuit)' : ' (Tarif jour)'}
+                                        {awaitingPrice
+                                            ? 'Prix du forfait'
+                                            : `${isConfirmed ? 'Montant à régler' : 'Estimation'}${
+                                                  quote.forfaitName ? ` (${quote.forfaitName})` : quote.isNightRate ? ' (Tarif nuit)' : ' (Tarif jour)'
+                                              }`}
                                     </p>
-                                    <p className="text-3xl font-bold text-[#5CD85A]">{quote.totalPriceTTC} €</p>
-                                    <p className="text-white/60 text-sm mt-1">
-                                        {quote.totalPriceHT}€ HT + {quote.tvaAmount}€ TVA
+                                    <p className="text-3xl font-bold text-[#5CD85A]">
+                                        {awaitingPrice ? 'Sur demande' : `${quote.totalPriceTTC} €`}
                                     </p>
-                                    {isConfirmed && (
-                                        <p className="text-white/80 text-sm mt-2">
-                                            💳 Paiement à bord avec le chauffeur
+                                    {!awaitingPrice && (
+                                        <p className="text-white/60 text-sm mt-1">
+                                            {quote.totalPriceHT}€ HT + {quote.tvaAmount}€ TVA
                                         </p>
                                     )}
+                                    <p className="text-white/80 text-sm mt-2">
+                                        Règlement : {paymentLabel(quote.paymentMethod)}
+                                    </p>
                                 </div>
                                 {quote.discountPercentage && (
                                     <div className="text-right">

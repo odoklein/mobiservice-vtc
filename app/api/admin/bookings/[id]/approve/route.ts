@@ -6,6 +6,7 @@ import { getAdminFromRequest } from '@/lib/auth/admin';
 import { adminBookingApproveSchema } from '@/lib/validations/admin-booking';
 import { DRIVER, DRIVER_RECIPIENTS } from '@/lib/constants';
 import { FROM_EMAIL, sendEmailOrThrow, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { describeReturn, isAwaitingForfaitPrice, paymentLabel } from '@/lib/booking/trip-rules';
 
 function parseBookingId(id: string): number | null {
     const bookingId = Number.parseInt(id, 10);
@@ -54,7 +55,12 @@ export async function POST(
             );
         }
 
+        if (isAwaitingForfaitPrice(booking)) {
+            return NextResponse.json({ message: "Fixez d'abord le prix du forfait" }, { status: 400 });
+        }
+
         const now = new Date();
+        const retour = describeReturn(booking);
 
         // Update booking to confirmed
         const [updatedBooking] = await db
@@ -101,6 +107,8 @@ export async function POST(
                                     <p style="margin: 4px 0;"><strong>Heure :</strong> ${booking.pickupTime}</p>
                                     <p style="margin: 4px 0;"><strong>Départ :</strong> ${booking.pickupAddress}</p>
                                     <p style="margin: 4px 0;"><strong>Arrivée :</strong> ${booking.dropoffAddress}</p>
+                                    ${retour ? `<p style="margin: 4px 0;"><strong>Retour :</strong> ${retour}</p>` : ''}
+                                    <p style="margin: 4px 0;"><strong>Règlement :</strong> ${paymentLabel(booking.paymentMethod)}</p>
                                     ${booking.passengers ? `<p style="margin: 4px 0;"><strong>Passagers :</strong> ${booking.passengers}</p>` : ''}
                                     ${booking.luggage ? `<p style="margin: 4px 0;"><strong>Bagages :</strong> ${booking.luggage}</p>` : ''}
                                 </div>
@@ -168,6 +176,8 @@ export async function POST(
                                     <p style="margin: 4px 0;"><strong>Heure :</strong> ${booking.pickupTime}</p>
                                     <p style="margin: 4px 0;"><strong>Départ :</strong> ${booking.pickupAddress}</p>
                                     <p style="margin: 4px 0;"><strong>Arrivée :</strong> ${booking.dropoffAddress}</p>
+                                    ${retour ? `<p style="margin: 4px 0;"><strong>Retour :</strong> ${retour}</p>` : ''}
+                                    <p style="margin: 4px 0;"><strong>Règlement :</strong> ${paymentLabel(booking.paymentMethod)}</p>
                                     ${booking.passengers ? `<p style="margin: 4px 0;"><strong>Passagers :</strong> ${booking.passengers}</p>` : ''}
                                     ${booking.luggage ? `<p style="margin: 4px 0;"><strong>Bagages :</strong> ${booking.luggage}</p>` : ''}
                                 </div>
@@ -175,7 +185,7 @@ export async function POST(
                                 <div style="background: #e8f8e7; padding: 20px; border-radius: 8px; margin: 24px 0; text-align: center;">
                                     <p style="margin: 0 0 8px 0; font-weight: bold; font-size: 16px;">💰 Montant</p>
                                     <p style="margin: 0; font-size: 24px; font-weight: bold; color: #0A0A0A;">${booking.totalPrice}€ TTC</p>
-                                    ${booking.paymentMethod === 'cash' ? '<p style="margin: 8px 0 0 0; font-size: 12px; color: #666;">Paiement en espèces</p>' : ''}
+                                    <p style="margin: 8px 0 0 0; font-size: 12px; color: #666;">Règlement : ${paymentLabel(booking.paymentMethod)}</p>
                                 </div>
                                 
                                 ${booking.notes ? `

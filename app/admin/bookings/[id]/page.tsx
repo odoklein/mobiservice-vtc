@@ -48,6 +48,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { ForfaitPriceCard } from './forfait-price-card';
+import { describeReturn, driverKm, isAwaitingForfaitPrice, passengerKm, paymentLabel } from '@/lib/booking/trip-rules';
 
 export default function BookingDetailPage() {
     const params = useParams();
@@ -402,6 +404,14 @@ export default function BookingDetailPage() {
     const statusConfig = getStatusConfig(booking.status);
     const StatusIcon = statusConfig.icon;
     const isQuoteStatus = ['quote_pending', 'quote_sent', 'quote_modified', 'quote_accepted'].includes(booking.status);
+    const isForfait = booking.serviceType === 'hourly';
+    const awaitingPrice = isAwaitingForfaitPrice(booking);
+    const isOpenRequest = ['quote_pending', 'quote_sent', 'quote_modified'].includes(booking.status);
+    const retour = describeReturn(booking);
+    const kmClient = passengerKm(booking);
+    const kmTotal = driverKm(booking);
+    const supplementAR = Number(breakdown?.roundTripSupplement || 0);
+    const hasCostDetail = !!(breakdown?.costCA_out || breakdown?.costTP || breakdown?.tollCost);
 
     return (
         <div className="min-h-screen bg-gray-50">
@@ -440,8 +450,12 @@ export default function BookingDetailPage() {
             </div>
 
             <div className="p-4 md:p-6 max-w-7xl mx-auto">
+                {isForfait && isOpenRequest && (
+                    <ForfaitPriceCard booking={booking} onSaved={fetchBooking} />
+                )}
+
                 {/* Quote Action Banner - Only for pending quote statuses */}
-                {['quote_pending', 'quote_sent', 'quote_modified'].includes(booking.status) && (
+                {isOpenRequest && (
                     <Card className="mb-6 border-2 border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 overflow-hidden">
                         <CardContent className="p-4 md:p-6">
                             <div className="flex flex-col gap-6">
@@ -450,9 +464,13 @@ export default function BookingDetailPage() {
                                         <Receipt className="h-6 w-6 md:h-7 md:w-7 text-white" />
                                     </div>
                                     <div className="flex-1">
-                                        <h2 className="text-lg md:text-xl font-bold text-gray-900">Nouvelle Demande de Devis</h2>
+                                        <h2 className="text-lg md:text-xl font-bold text-gray-900">
+                                            {awaitingPrice ? 'Nouvelle Demande de Forfait' : 'Nouvelle Demande de Devis'}
+                                        </h2>
                                         <p className="text-sm md:text-base text-gray-600 mt-1">
-                                            Le client attend votre réponse. Vous pouvez accepter la demande (avec ou sans remise) ou la refuser.
+                                            {awaitingPrice
+                                                ? "Fixez d'abord le prix ci-dessus : vous pourrez ensuite accepter la demande. Vous pouvez aussi la refuser."
+                                                : 'Le client attend votre réponse. Vous pouvez accepter la demande (avec ou sans remise) ou la refuser.'}
                                         </p>
                                         {(selectedDiscount || booking.discountPercentage) && (
                                             <div className="mt-2 inline-flex items-center gap-2 bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs md:text-sm font-medium">
@@ -466,7 +484,7 @@ export default function BookingDetailPage() {
                                 {/* Action Row */}
                                 <div className="flex flex-col gap-4 pt-4 border-t border-amber-200">
                                     {/* Discount Selection */}
-                                    <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                                    <div className={cn("flex flex-col sm:flex-row sm:items-center gap-3", awaitingPrice && "hidden")}>
                                         <span className="text-sm font-medium text-gray-700">Remise :</span>
                                         <div className="grid grid-cols-4 gap-2 w-full sm:w-auto">
                                             <Button
@@ -503,7 +521,7 @@ export default function BookingDetailPage() {
                                     <div className="flex flex-col sm:flex-row gap-3 sm:ml-auto w-full sm:w-auto">
                                         <Button
                                             onClick={() => acceptQuoteWithDiscount(selectedDiscount || undefined)}
-                                            disabled={approving}
+                                            disabled={approving || awaitingPrice}
                                             className="h-12 md:h-10 w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white gap-2 text-base md:text-sm"
                                         >
                                             <Check className="h-5 w-5 md:h-4 md:w-4" />
@@ -577,6 +595,13 @@ export default function BookingDetailPage() {
                                     </div>
                                 </div>
 
+                                {retour && (
+                                    <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-100">
+                                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Retour</p>
+                                        <p className="text-gray-900 font-medium mt-1 text-sm md:text-base">{retour}</p>
+                                    </div>
+                                )}
+
                                 {/* Trip info grid */}
                                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t border-gray-100">
                                     <div className="text-center p-3 bg-gray-50 rounded-xl">
@@ -605,11 +630,15 @@ export default function BookingDetailPage() {
                                 <div className="grid grid-cols-2 gap-4 mt-4">
                                     <div className="p-3 bg-gray-50 rounded-xl">
                                         <p className="text-xs text-gray-500">Type de service</p>
-                                        <p className="font-medium text-gray-900 capitalize text-sm md:text-base">{booking.serviceType}</p>
+                                        <p className="font-medium text-gray-900 text-sm md:text-base">
+                                            {isForfait ? 'Trajet forfaitaire' : booking.serviceType === 'transfer' ? 'Transfert' : booking.serviceType}
+                                            {booking.tripType === 'round-trip' ? ' · Aller-Retour' : ' · Aller simple'}
+                                        </p>
                                     </div>
                                     <div className="p-3 bg-gray-50 rounded-xl">
-                                        <p className="text-xs text-gray-500">Distance</p>
-                                        <p className="font-medium text-gray-900 text-sm md:text-base">{booking.distance} km</p>
+                                        <p className="text-xs text-gray-500">Distance client{retour ? ' (aller + retour)' : ''}</p>
+                                        <p className="font-medium text-gray-900 text-sm md:text-base">{kmClient ? `${kmClient} km` : '—'}</p>
+                                        {kmTotal && <p className="text-xs text-gray-500 mt-1">{kmTotal} km avec approche et retour dépôt</p>}
                                     </div>
                                 </div>
                             </CardContent>
@@ -663,7 +692,7 @@ export default function BookingDetailPage() {
                         )}
 
                         {/* Pricing Breakdown */}
-                        {breakdown && (
+                        {hasCostDetail && breakdown && (
                             <Card>
                                 <CardHeader className="bg-gray-50 border-b border-gray-100 p-4 md:p-6">
                                     <CardTitle className="flex items-center gap-2 text-lg">
@@ -691,6 +720,12 @@ export default function BookingDetailPage() {
                                                 <span className="font-medium">{parseFloat(String(breakdown.costCA_return || '0')).toFixed(2)}€</span>
                                             </div>
                                         )}
+                                        {supplementAR > 0 && (
+                                            <div className="flex justify-between py-2 border-b border-gray-100">
+                                                <span className="text-gray-600">Supplément aller-retour</span>
+                                                <span className="font-medium">{supplementAR.toFixed(2)}€</span>
+                                            </div>
+                                        )}
                                         {!!breakdown.tollCost && (
                                             <div className="flex justify-between py-2 border-b border-gray-100">
                                                 <span className="text-gray-600">Péages</span>
@@ -711,8 +746,9 @@ export default function BookingDetailPage() {
                                 <div className="text-center mb-6">
                                     <p className="text-gray-400 text-sm mb-2">Total TTC</p>
                                     <p className="text-3xl md:text-4xl font-bold text-[#5CD85A]">
-                                        {formatPrice(parseFloat(booking.totalPriceTTC || booking.totalPrice))}
+                                        {awaitingPrice ? 'À fixer' : formatPrice(parseFloat(booking.totalPriceTTC || booking.totalPrice))}
                                     </p>
+                                    {booking.forfaitName && <p className="text-gray-300 text-sm mt-2">{booking.forfaitName}</p>}
                                     {booking.discountPercentage && (
                                         <p className="text-green-400 text-sm mt-2">
                                             -{booking.discountPercentage}% de remise appliquée
@@ -739,7 +775,7 @@ export default function BookingDetailPage() {
                                             <CreditCard className="h-4 w-4 text-blue-400" />
                                         )}
                                         <span className="text-gray-400">Paiement:</span>
-                                        <span className="capitalize">{booking.paymentMethod}</span>
+                                        <span>{paymentLabel(booking.paymentMethod)}</span>
                                     </div>
                                     <div className="flex items-center gap-2 text-sm">
                                         <Timer className="h-4 w-4 text-gray-400" />

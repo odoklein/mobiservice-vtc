@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { bookings, otpVerifications } from '@/lib/db/schema';
 import { eq, and, gte } from 'drizzle-orm';
 import { FROM_EMAIL, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { describeReturn, isAwaitingForfaitPrice, paymentLabel } from '@/lib/booking/trip-rules';
 
 // Verify OTP and confirm booking for cash payment
 export async function POST(request: NextRequest) {
@@ -47,11 +48,16 @@ export async function POST(request: NextRequest) {
       .set({ verified: true, verifiedAt: now })
       .where(eq(otpVerifications.id, otpRecord.id));
 
+    const current = await db.query.bookings.findFirst({
+      where: eq(bookings.id, bookingId),
+    });
+
     // Update booking status to verified (awaiting admin approval)
     await db
       .update(bookings)
       .set({
-        status: 'quote_sent', // Changed from 'verified' to 'quote_sent'
+        // Une demande de forfait reste en attente tant que son prix n'est pas fixé
+        status: current && isAwaitingForfaitPrice(current) ? 'quote_pending' : 'quote_sent',
         paymentStatus: 'pending',
         otpVerified: true,
       })
@@ -74,6 +80,9 @@ export async function POST(request: NextRequest) {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
     const quoteLink = quoteUrl(appUrl, booking.id);
 
+    const awaitingPrice = isAwaitingForfaitPrice(booking);
+    const retour = describeReturn(booking);
+
     // Send "Your Quote" email with Resend
     if (EMAIL_ENABLED) {
       try {
@@ -94,7 +103,9 @@ export async function POST(request: NextRequest) {
                   <p style="font-size: 20px; font-weight: bold; margin: 8px 0 0 0;">Demande bien reçue !</p>
                 </div>
                 <p>Bonjour <strong>${booking.guestName}</strong>,</p>
-                <p>Nous avons bien reçu votre demande de transport. Notre chauffeur va l'étudier et vous recevrez une confirmation par email sous 24h.</p>
+                <p>${awaitingPrice
+                  ? "Nous avons bien reçu votre demande de trajet forfaitaire. MobiService VTC va déterminer votre forfait et vous communiquera son prix par e-mail."
+                  : "Nous avons bien reçu votre demande de transport. Notre chauffeur va l'étudier et vous recevrez une confirmation par email sous 24h."}</p>
                 
                 <div style="background: #f9f9f9; padding: 20px; border-radius: 8px; margin: 24px 0;">
                   <p style="margin: 0 0 12px 0; font-weight: bold;">📋 Récapitulatif de votre trajet</p>
@@ -103,11 +114,14 @@ export async function POST(request: NextRequest) {
                   <p style="margin: 4px 0;"><strong>Heure :</strong> ${booking.pickupTime}</p>
                   <p style="margin: 4px 0;"><strong>Départ :</strong> ${booking.pickupAddress}</p>
                   <p style="margin: 4px 0;"><strong>Arrivée :</strong> ${booking.dropoffAddress}</p>
+                  <p style="margin: 4px 0;"><strong>Type :</strong> ${booking.serviceType === 'hourly' ? 'Trajet forfaitaire, ' : ''}${booking.tripType === 'round-trip' ? 'Aller-Retour (A/R)' : 'Aller Simple (A/S)'}</p>
+                  ${retour ? `<p style="margin: 4px 0;"><strong>Retour :</strong> ${retour}</p>` : ''}
+                  <p style="margin: 4px 0;"><strong>Règlement :</strong> ${paymentLabel(booking.paymentMethod)}</p>
                 </div>
                 
                 <div style="background: #fff; padding: 20px; border: 1px solid #eee; border-radius: 8px; margin: 24px 0; text-align: center;">
-                   <p style="margin: 0 0 8px 0; color: #666; font-size: 14px;">Montant Estimé</p>
-                   <p style="margin: 0; font-size: 32px; font-weight: bold; color: #0A0A0A;">${booking.totalPrice}€ TTC</p>
+                   <p style="margin: 0 0 8px 0; color: #666; font-size: 14px;">${awaitingPrice ? 'Prix du forfait' : 'Montant Estimé'}</p>
+                   <p style="margin: 0; font-size: ${awaitingPrice ? '20px' : '32px'}; font-weight: bold; color: #0A0A0A;">${awaitingPrice ? 'Communiqué prochainement par MobiService VTC' : `${booking.totalPrice}€ TTC`}</p>
                 </div>
 
                 <div style="text-align: center; margin: 32px 0;">

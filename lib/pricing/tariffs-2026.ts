@@ -6,6 +6,7 @@
 
 import { isFrenchHoliday } from '../holidays';
 import { VTC_DEPOT } from '../constants';
+import { roundTripSupplement } from '../booking/trip-rules';
 
 // Taux de TVA différenciés selon le type de prestation
 export const TVA_RATE_TRANSPORT = 0.10; // 10% - TVA sur le trajet (courses)
@@ -308,6 +309,8 @@ export function calculateTransferPrice(
     rateOut: 'JOUR' | 'NUIT';
     rateReturn: 'JOUR' | 'NUIT';
     isMixedRate: boolean;
+    /** Supplément aller-retour (€ TTC), inclus dans le transport. */
+    roundTripSupplement: number;
   };
   isNightRate: boolean;
   isNightRateReturn: boolean;
@@ -422,6 +425,19 @@ export function calculateTransferPrice(
 
   // Prix plancher
   if (transportTTC < cfg.minPrice) transportTTC = cfg.minPrice;
+
+  // Supplément aller-retour par tranche kilométrique (CA + 2×TP + CA)
+  const kmAllerRetour = distanceCA_out + 2 * distanceTP + distanceCA_return;
+  const supplementAR = isRoundTrip ? roundTripSupplement(kmAllerRetour) : 0;
+  if (supplementAR > 0) {
+    transportTTC = round2(transportTTC + supplementAR);
+    etapesCalcul.push({
+      numero: etapeNum++,
+      description: 'Supplément aller-retour',
+      calcul: `${km(kmAllerRetour)} km au total → +${eur(supplementAR)}€`,
+      montant: supplementAR,
+    });
+  }
 
   const sousTotalAvantPeages = transportTTC;
 
@@ -544,6 +560,7 @@ export function calculateTransferPrice(
   lignesResume.push(``);
   lignesResume.push(`MONTANTS:`);
   lignesResume.push(`  Transport: ${eur(transportTTC)}€ TTC (TVA 10%)`);
+  if (supplementAR > 0) lignesResume.push(`  dont supplément aller-retour: ${eur(supplementAR)}€`);
   if (peageTotal > 0) {
     lignesResume.push(`  Péages: ${eur(peageTotal)}€ TTC (TVA 20%)`);
     lignesResume.push(`  Note: Péages uniquement sur trajet client`);
@@ -640,6 +657,7 @@ export function calculateTransferPrice(
       rateOut: night ? 'NUIT' : 'JOUR',
       rateReturn: nightReturn ? 'NUIT' : 'JOUR',
       isMixedRate,
+      roundTripSupplement: supplementAR,
     },
     isNightRate: night,
     isNightRateReturn: nightReturn,

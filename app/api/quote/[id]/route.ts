@@ -42,12 +42,17 @@ export async function GET(
                 dropoffAddress: booking.dropoffAddress,
                 pickupDate: booking.pickupDate,
                 pickupTime: booking.pickupTime,
+                returnDate: booking.returnDate,
+                returnTime: booking.returnTime,
+                paymentMethod: booking.paymentMethod,
+                forfaitName: booking.forfaitName,
                 passengers: booking.passengers,
                 luggage: booking.luggage,
                 serviceType: booking.serviceType,
                 tripType: booking.tripType,
                 // Metrics
                 distance: booking.distance,
+                distanceTP: booking.distanceTP,
                 duration: booking.duration,
                 // Pricing
                 totalPriceHT: booking.totalPriceHT,

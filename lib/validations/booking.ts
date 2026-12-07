@@ -87,7 +87,10 @@ export const bookingStepThreeSchema = z.object({
     errorMap: () => ({ message: "Vous devez accepter les CGV et la grille tarifaire" })
   }),
   acceptTerms: z.boolean().optional(), // Legacy field
-  paymentMethod: z.enum(['cash', 'card']).default('card'),
+  // Choix explicite du client (aucune valeur par défaut)
+  paymentMethod: z.enum(['cash', 'card'], {
+    errorMap: () => ({ message: 'Merci de choisir le mode de règlement : espèces ou carte bancaire' }),
+  }),
 });
 
 // Card details schema for mock payment

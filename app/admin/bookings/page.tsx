@@ -18,6 +18,7 @@ import { formatPrice } from '@/lib/pricing';
 import type { Booking } from '@/lib/db/schema';
 import { cn } from '@/lib/utils';
 import { AWAITING_APPROVAL_STATUSES } from '@/lib/constants';
+import { isAwaitingForfaitPrice } from '@/lib/booking/trip-rules';
 
 export default function AdminBookingsPage() {
     const [bookings, setBookings] = useState<Booking[]>([]);
@@ -195,13 +196,13 @@ export default function AdminBookingsPage() {
                                                 <div className="text-xs text-slate-500 flex flex-wrap gap-x-3 gap-y-1">
                                                     <span>📅 {new Date(booking.pickupDate).toLocaleDateString('fr-FR')} à {booking.pickupTime}</span>
                                                     <span>👥 {booking.passengers} pax</span>
-                                                    <span className="capitalize">🚗 {booking.serviceType}</span>
+                                                    <span>🚗 {booking.serviceType === 'hourly' ? 'Forfait' : booking.serviceType === 'transfer' ? 'Transfert' : booking.serviceType}{booking.tripType === 'round-trip' ? ' A/R' : ''}</span>
                                                 </div>
                                             </div>
                                             <div className="flex flex-row sm:flex-col items-center sm:items-end justify-between sm:justify-start border-t sm:border-t-0 border-slate-100 pt-3 sm:pt-0 mt-2 sm:mt-0">
                                                 <div>
                                                     <div className="font-bold text-lg text-slate-900 text-right">
-                                                        {formatPrice(parseFloat(booking.totalPrice))}
+                                                        {isAwaitingForfaitPrice(booking) ? 'Prix à fixer' : formatPrice(parseFloat(booking.totalPrice))}
                                                     </div>
                                                     <div className="text-xs text-slate-500 mt-0.5 text-right hidden sm:block">
                                                         {booking.paymentMethod}
