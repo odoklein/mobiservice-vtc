@@ -49,6 +49,7 @@ import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { ForfaitPriceCard } from './forfait-price-card';
+import { appliedOffer, offerLabel, offerValueLabel, OFFER_NAMES, OFFER_VALUES, priceWithOffer, type Offer } from '@/lib/booking/offers';
 import { describeReturn, driverKm, isAwaitingForfaitPrice, passengerKm, paymentLabel } from '@/lib/booking/trip-rules';
 
 export default function BookingDetailPage() {
@@ -82,6 +83,10 @@ export default function BookingDetailPage() {
     });
 
     const breakdown = booking?.priceBreakdown as Record<string, unknown> | undefined;
+    // Demande du site dont le client n'a pas saisi le code reçu par e-mail
+    // (les réservations créées dans l'administration ont le statut « pending » et ne sont pas concernées)
+    const unverifiedEmail =
+        !!booking && !booking.otpVerified && ['quote_pending', 'quote_sent', 'quote_modified'].includes(booking.status);
 
     useEffect(() => {
         fetchBooking();
@@ -299,22 +304,24 @@ export default function BookingDetailPage() {
         }
     };
 
-    // State for selected discount (before accepting)
-    const [selectedDiscount, setSelectedDiscount] = useState<number | null>(null);
+    // Offre commerciale choisie avant d'accepter (null : aucune remise)
+    const [selectedOffer, setSelectedOffer] = useState<Offer | null>(null);
 
-    const acceptQuoteWithDiscount = async (discountPercent?: number) => {
+    const acceptQuote = async (offer: Offer | null) => {
         if (!booking) return;
-        const message = discountPercent
-            ? `Accepter la demande avec ${discountPercent}% de remise ? Un email sera envoyé au client.`
-            : 'Accepter la demande ? Un email sera envoyé au client.';
-        if (!confirm(message)) return;
+        const price = formatPrice(priceWithOffer(booking, offer).ttc);
+        const withOffer = offer ? ` avec ${offerLabel(offer)}` : ' sans remise';
+        const warning = unverifiedEmail
+            ? "\n\nAttention : le client n'a pas confirmé son adresse e-mail. Appelez-le avant d'accepter."
+            : '';
+        if (!confirm(`Accepter la demande${withOffer} à ${price} ? Un email sera envoyé au client.${warning}`)) return;
         setApproving(true);
         try {
             const response = await fetch(`/api/admin/bookings/${bookingId}/accept-quote`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    discountPercentage: discountPercent,
+                    offer,
                     notes: adminNotes || undefined
                 }),
             });
@@ -322,10 +329,8 @@ export default function BookingDetailPage() {
             if (!response.ok || !data?.success) {
                 throw new Error(data?.message || "Erreur lors de l'acceptation");
             }
-            alert(discountPercent
-                ? `Demande acceptée avec ${discountPercent}% de remise ! Email envoyé au client.`
-                : 'Demande acceptée ! Email envoyé au client.');
-            setSelectedDiscount(null);
+            alert(`${data.message} ! Email envoyé au client.`);
+            setSelectedOffer(null);
             fetchBooking();
         } catch (error) {
             console.error('Error accepting quote:', error);
@@ -401,6 +406,8 @@ export default function BookingDetailPage() {
         );
     }
 
+    const currentOffer = appliedOffer(booking);
+    const offerPrice = priceWithOffer(booking, selectedOffer);
     const statusConfig = getStatusConfig(booking.status);
     const StatusIcon = statusConfig.icon;
     const isQuoteStatus = ['quote_pending', 'quote_sent', 'quote_modified', 'quote_accepted'].includes(booking.status);
@@ -472,10 +479,10 @@ export default function BookingDetailPage() {
                                                 ? "Fixez d'abord le prix ci-dessus : vous pourrez ensuite accepter la demande. Vous pouvez aussi la refuser."
                                                 : 'Le client attend votre réponse. Vous pouvez accepter la demande (avec ou sans remise) ou la refuser.'}
                                         </p>
-                                        {(selectedDiscount || booking.discountPercentage) && (
+                                        {!awaitingPrice && (
                                             <div className="mt-2 inline-flex items-center gap-2 bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs md:text-sm font-medium">
                                                 <Percent className="h-3 w-3 md:h-4 md:w-4" />
-                                                Remise de {selectedDiscount || booking.discountPercentage}% sélectionnée
+                                                {selectedOffer ? offerLabel(selectedOffer) : 'Aucune remise'} : {formatPrice(offerPrice.ttc)} TTC
                                             </div>
                                         )}
                                     </div>
@@ -483,49 +490,58 @@ export default function BookingDetailPage() {
 
                                 {/* Action Row */}
                                 <div className="flex flex-col gap-4 pt-4 border-t border-amber-200">
-                                    {/* Discount Selection */}
-                                    <div className={cn("flex flex-col sm:flex-row sm:items-center gap-3", awaitingPrice && "hidden")}>
-                                        <span className="text-sm font-medium text-gray-700">Remise :</span>
-                                        <div className="grid grid-cols-4 gap-2 w-full sm:w-auto">
-                                            <Button
-                                                variant={selectedDiscount === null ? "default" : "outline"}
-                                                size="sm"
-                                                onClick={() => setSelectedDiscount(null)}
-                                                className={cn(
-                                                    "h-10 md:h-9",
-                                                    selectedDiscount === null ? "bg-gray-800 text-white" : ""
-                                                )}
-                                            >
-                                                Aucune
-                                            </Button>
-                                            {[5, 8, 12].map((percent) => (
-                                                <Button
-                                                    key={percent}
-                                                    variant={selectedDiscount === percent ? "default" : "outline"}
-                                                    size="sm"
-                                                    onClick={() => setSelectedDiscount(percent)}
-                                                    className={cn(
-                                                        "h-10 md:h-9",
-                                                        selectedDiscount === percent
-                                                            ? "bg-green-600 hover:bg-green-700 text-white"
-                                                            : "border-green-300 text-green-700 hover:bg-green-50"
-                                                    )}
-                                                >
-                                                    -{percent}%
-                                                </Button>
-                                            ))}
-                                        </div>
+                                    {/* Offre commerciale */}
+                                    <div className={cn("space-y-3", awaitingPrice && "hidden")}>
+                                        <Button
+                                            variant={selectedOffer === null ? "default" : "outline"}
+                                            size="sm"
+                                            aria-pressed={selectedOffer === null}
+                                            onClick={() => setSelectedOffer(null)}
+                                            className={cn("h-10 md:h-9", selectedOffer === null && "bg-gray-800 text-white")}
+                                        >
+                                            Aucune remise
+                                        </Button>
+                                        {(['welcome', 'loyalty'] as const).map((type) => (
+                                            <div key={type} role="group" aria-label={OFFER_NAMES[type]} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+                                                <span className="text-sm font-medium text-gray-700 sm:w-44">{OFFER_NAMES[type]}</span>
+                                                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                                                    {OFFER_VALUES.map((value) => {
+                                                        const selected = selectedOffer?.type === type && selectedOffer.value === value;
+                                                        // Une ristourne ne peut pas dépasser le prix de la course
+                                                        const tooHigh = priceWithOffer(booking, { type, value }).ttc <= 0;
+                                                        return (
+                                                            <Button
+                                                                key={value}
+                                                                variant={selected ? "default" : "outline"}
+                                                                size="sm"
+                                                                disabled={tooHigh}
+                                                                aria-pressed={selected}
+                                                                onClick={() => setSelectedOffer({ type, value })}
+                                                                className={cn(
+                                                                    "h-10 md:h-9",
+                                                                    selected
+                                                                        ? "bg-green-600 hover:bg-green-700 text-white"
+                                                                        : "border-green-300 text-green-700 hover:bg-green-50"
+                                                                )}
+                                                            >
+                                                                {offerValueLabel({ type, value })}
+                                                            </Button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        ))}
                                     </div>
 
                                     {/* Accept/Refuse Buttons */}
                                     <div className="flex flex-col sm:flex-row gap-3 sm:ml-auto w-full sm:w-auto">
                                         <Button
-                                            onClick={() => acceptQuoteWithDiscount(selectedDiscount || undefined)}
+                                            onClick={() => acceptQuote(selectedOffer)}
                                             disabled={approving || awaitingPrice}
                                             className="h-12 md:h-10 w-full sm:w-auto bg-green-600 hover:bg-green-700 text-white gap-2 text-base md:text-sm"
                                         >
                                             <Check className="h-5 w-5 md:h-4 md:w-4" />
-                                            {approving ? 'Confirmation...' : selectedDiscount ? `Accepter (-${selectedDiscount}%)` : 'Accepter'}
+                                            {approving ? 'Confirmation...' : selectedOffer ? `Accepter (${offerValueLabel(selectedOffer)})` : 'Accepter'}
                                         </Button>
                                         <Button
                                             variant="outline"
@@ -666,6 +682,12 @@ export default function BookingDetailPage() {
                                                 <Mail className="h-4 w-4" />
                                                 {booking.guestEmail}
                                             </a>
+                                            {unverifiedEmail && (
+                                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                                                    <AlertCircle className="h-3.5 w-3.5" />
+                                                    E-mail non confirmé
+                                                </span>
+                                            )}
                                             <a href={`tel:${booking.guestPhone}`} className="flex items-center gap-2 text-gray-600 hover:text-[#5CD85A] transition-colors text-sm">
                                                 <Phone className="h-4 w-4" />
                                                 {booking.guestPhone}
@@ -749,9 +771,9 @@ export default function BookingDetailPage() {
                                         {awaitingPrice ? 'À fixer' : formatPrice(parseFloat(booking.totalPriceTTC || booking.totalPrice))}
                                     </p>
                                     {booking.forfaitName && <p className="text-gray-300 text-sm mt-2">{booking.forfaitName}</p>}
-                                    {booking.discountPercentage && (
+                                    {currentOffer && (
                                         <p className="text-green-400 text-sm mt-2">
-                                            -{booking.discountPercentage}% de remise appliquée
+                                            {offerLabel(currentOffer)}
                                         </p>
                                     )}
                                 </div>

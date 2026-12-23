@@ -24,39 +24,39 @@ export const VTC_DEPOT_COORDS = {
   lng: VTC_DEPOT.lng,
 };
 
-// Forfait agglomération (≤ 25 km A/R total)
+// Forfait agglomération (≤ 26 km A/R total)
 export const FORFAIT_AGGLOMERATION = {
-  day: { ht: 30.00, ttc: 33.00 },
-  night: { ht: 43.18, ttc: 47.50 },
-  maxKm: 25,
+  day: { ht: 23.64, ttc: 26.00 },
+  night: { ht: 23.64, ttc: 26.00 },
+  maxKm: 26,
 };
 
 // Tarifs JOUR (7h-20h sauf Dim & JF)
 export const DAY_RATES = {
   // Tarif TP (constant pour tous les seuils)
-  TP_RATE: 1.32, // €/km TTC
+  TP_RATE: 1.20, // €/km TTC
 
   // Tarifs CA selon seuils (€/km TTC)
   CA_RATES: {
-    '0-25': 1.32,   // Forfait agglomération (plancher)
-    '25-50': 1.32,  // > 25km jusqu'à 50km (A/S ou A/R)
-    '50-75': 1.10,  // > 50km jusqu'à 75km (A/S ou A/R)
-    '75-100': 0.90, // > 75km jusqu'à 100km (A/S ou A/R)
-    '100+': 0.70,   // > 100km (A/S ou A/R)
+    '0-25': 1.00,   // Forfait agglomération (plancher)
+    '25-50': 0.90,  // > 26km jusqu'à 50km (A/S ou A/R)
+    '50-75': 0.80,  // > 50km jusqu'à 75km (A/S ou A/R)
+    '75-100': 0.70, // > 75km jusqu'à 100km (A/S ou A/R)
+    '100+': 0.60,   // > 100km (A/S ou A/R)
   },
 };
 
 // Tarifs NUIT (20h-7h + Dim & JF)
 export const NIGHT_RATES = {
   // Tarif TP (constant pour tous les seuils)
-  TP_RATE: 1.90, // €/km TTC
+  TP_RATE: 1.50, // €/km TTC
 
   // Tarifs CA selon seuils (€/km TTC)
   CA_RATES: {
-    '0-25': 1.90,   // Forfait agglomération (plancher)
-    '25-50': 1.70,  // > 25km jusqu'à 50km (A/S ou A/R)
-    '50-75': 1.40,  // > 50km jusqu'à 75km (A/S ou A/R)
-    '75-100': 1.10, // > 75km jusqu'à 100km (A/S ou A/R)
+    '0-25': 1.10,   // Forfait agglomération (plancher)
+    '25-50': 1.00,  // > 26km jusqu'à 50km (A/S ou A/R)
+    '50-75': 0.90,  // > 50km jusqu'à 75km (A/S ou A/R)
+    '75-100': 0.80, // > 75km jusqu'à 100km (A/S ou A/R)
     '100+': 0.70,   // > 100km (A/S ou A/R)
   },
 };
@@ -225,8 +225,8 @@ export interface TransferTariffConfig {
 
 /** Minutes d'attente gratuites (aligné sur la page publique « Tarifs » et l'administration). */
 export const MDA_FREE_MINUTES = 10;
-export const MDA_RATE_DAY = 1.20; // € TTC / minute
-export const MDA_RATE_NIGHT = 1.80; // € TTC / minute
+export const MDA_RATE_DAY = 0.50; // € TTC / minute
+export const MDA_RATE_NIGHT = 0.50; // € TTC / minute
 
 export const DEFAULT_TRANSFER_CONFIG: TransferTariffConfig = {
   dayRates: { tpRate: DAY_RATES.TP_RATE, caRates: { ...DAY_RATES.CA_RATES } },
@@ -237,7 +237,7 @@ export const DEFAULT_TRANSFER_CONFIG: TransferTariffConfig = {
     thresholdKm: FORFAIT_AGGLOMERATION.maxKm,
   },
   mda: { freeMinutes: MDA_FREE_MINUTES, day: MDA_RATE_DAY, night: MDA_RATE_NIGHT },
-  minPrice: 33,
+  minPrice: 26,
 };
 
 export interface TransferPriceOptions {

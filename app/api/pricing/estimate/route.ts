@@ -2,6 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { buildDateTime, computeHourlyQuote, computeTransferQuote } from '@/lib/pricing/transfer-quote';
 
 /**
+ * Cette route est publique : le client ne reçoit que son prix. Le détail du calcul (coût de
+ * l'approche, supplément aller-retour, tarifs au km, dépôt) reste réservé à l'administration.
+ */
+function forCustomer<T extends { debugInfo?: unknown; depot?: unknown; pricing: object }>(estimation: T) {
+  const { debugInfo: _debugInfo, depot: _depot, pricing, ...trip } = estimation;
+  const { breakdown: _breakdown, tvaBreakdown: _tvaBreakdown, ...price } = pricing as Record<string, unknown>;
+  return { ...trip, pricing: price };
+}
+
+/**
  * POST /api/pricing/estimate
  *
  * Estimation de prix, calculée côté serveur avec les tarifs de l'administration :
@@ -64,7 +74,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ success: false, error: 'Durée de trajet forfaitaire invalide (0,5 à 24 h)' }, { status: 400 });
         }
         const { result } = await computeHourlyQuote({ pickup, dropoff, pickupDateTime, hours: h });
-        return NextResponse.json({ success: true, estimation: result });
+        return NextResponse.json({ success: true, estimation: forCustomer(result) });
       }
 
       const trip = tripType === 'round-trip' ? 'round-trip' : 'one-way';
@@ -84,7 +94,7 @@ export async function POST(request: NextRequest) {
         tripType: trip,
         waitingMinutes: Number(waitingMinutes) || 0,
       });
-      return NextResponse.json({ success: true, estimation: result });
+      return NextResponse.json({ success: true, estimation: forCustomer(result) });
     } catch (error) {
       console.error('Distance calculation error:', error);
       return NextResponse.json(

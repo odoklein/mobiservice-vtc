@@ -5,6 +5,7 @@ import { db } from '@/lib/db';
 import { bookings } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { FROM_EMAIL, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { offerLabel, offerValueLabel, parseOffer, priceWithOffer } from '@/lib/booking/offers';
 import { isAwaitingForfaitPrice } from '@/lib/booking/trip-rules';
 
 // POST /api/admin/bookings/[id]/apply-discount - Driver applies a discount
@@ -21,7 +22,6 @@ export async function POST(
         const { id } = await params;
         const bookingId = parseInt(id);
         const body = await request.json();
-        const { discountPercentage } = body;
 
         if (isNaN(bookingId)) {
             return NextResponse.json(
@@ -30,13 +30,9 @@ export async function POST(
             );
         }
 
-        // Validate discount percentage
-        const validDiscounts = [5, 8, 12];
-        if (!validDiscounts.includes(discountPercentage)) {
-            return NextResponse.json(
-                { success: false, error: 'Invalid discount percentage. Must be 5, 8, or 12.' },
-                { status: 400 }
-            );
+        const offer = parseOffer(body.offer);
+        if (!offer) {
+            return NextResponse.json({ success: false, error: 'Offre commerciale invalide' }, { status: 400 });
         }
 
         // Fetch current booking
@@ -55,31 +51,18 @@ export async function POST(
             return NextResponse.json({ success: false, error: "Fixez d'abord le prix du forfait" }, { status: 400 });
         }
 
-        // Calculate original price (before any previous discount)
-        const originalPriceTTC = parseFloat(booking.totalPriceTTC);
-        let basePrice = originalPriceTTC;
-
-        // If there was a previous discount, calculate original price
-        if (booking.discountAmount) {
-            basePrice = originalPriceTTC + parseFloat(booking.discountAmount);
-        }
-
-        // Calculate new discount
-        const discountAmount = (basePrice * discountPercentage) / 100;
-        const newPriceTTC = basePrice - discountAmount;
-        const newPriceHT = newPriceTTC / 1.10; // Remove 10% TVA
-        const newTVA = newPriceTTC - newPriceHT;
+        const { before, discount, ttc, ht, tva } = priceWithOffer(booking, offer);
 
         // Update booking with discount
         await db
             .update(bookings)
             .set({
-                discountPercentage: discountPercentage,
-                discountAmount: discountAmount.toFixed(2),
-                totalPriceTTC: newPriceTTC.toFixed(2),
-                totalPriceHT: newPriceHT.toFixed(2),
-                tvaAmount: newTVA.toFixed(2),
-                totalPrice: newPriceTTC.toFixed(2), // Legacy field
+                discountPercentage: offer.type === 'loyalty' ? offer.value : null,
+                discountAmount: discount.toFixed(2),
+                totalPriceTTC: ttc.toFixed(2),
+                totalPriceHT: ht.toFixed(2),
+                tvaAmount: tva.toFixed(2),
+                totalPrice: ttc.toFixed(2), // Legacy field
                 status: 'quote_modified',
                 updatedAt: new Date(),
             })
@@ -94,7 +77,7 @@ export async function POST(
                 await sendMail({
                     from: FROM_EMAIL,
                     to: [booking.guestEmail],
-                    subject: `🎉 Remise de ${discountPercentage}% sur votre Devis - MobiService VTC`,
+                    subject: `${offerLabel(offer)} sur votre devis - MobiService VTC`,
                     html: `
             <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto;">
               <div style="background: #0A0A0A; padding: 32px; text-align: center;">
@@ -104,12 +87,12 @@ export async function POST(
               <div style="padding: 32px;">
                 <div style="text-align: center; margin: 24px 0; padding: 24px; background: linear-gradient(135deg, #5CD85A 0%, #4BC449 100%); border-radius: 12px;">
                   <p style="font-size: 48px; margin: 0;">🎁</p>
-                  <p style="font-size: 28px; font-weight: bold; color: #0A0A0A; margin: 8px 0 0 0;">-${discountPercentage}%</p>
+                  <p style="font-size: 28px; font-weight: bold; color: #0A0A0A; margin: 8px 0 0 0;">${offerValueLabel(offer)}</p>
                   <p style="color: #0A0A0A; margin: 4px 0 0 0;">de remise sur votre devis !</p>
                 </div>
                 
                 <p>Bonjour <strong>${booking.guestName}</strong>,</p>
-                <p>Bonne nouvelle ! Une remise exceptionnelle de <strong>${discountPercentage}%</strong> a été appliquée à votre devis.</p>
+                <p>Bonne nouvelle ! L'offre commerciale <strong>${offerLabel(offer)}</strong> a été appliquée à votre devis.</p>
                 
                 <div style="background: #f9f9f9; padding: 20px; border-radius: 8px; margin: 24px 0;">
                   <p style="margin: 0 0 12px 0; font-weight: bold;">📋 Récapitulatif</p>
@@ -118,9 +101,9 @@ export async function POST(
                 </div>
                 
                 <div style="background: #fff; padding: 20px; border-radius: 8px; margin: 24px 0; text-align: center; border: 2px solid #e0e0e0;">
-                  <p style="text-decoration: line-through; color: #999; margin: 0;">${basePrice.toFixed(2)}€</p>
-                  <p style="font-size: 36px; font-weight: bold; color: #5CD85A; margin: 8px 0;">${newPriceTTC.toFixed(2)}€ TTC</p>
-                  <p style="color: #5CD85A; font-weight: bold; margin: 0;">Vous économisez ${discountAmount.toFixed(2)}€</p>
+                  <p style="text-decoration: line-through; color: #999; margin: 0;">${before.toFixed(2)}€</p>
+                  <p style="font-size: 36px; font-weight: bold; color: #5CD85A; margin: 8px 0;">${ttc.toFixed(2)}€ TTC</p>
+                  <p style="color: #5CD85A; font-weight: bold; margin: 0;">Vous économisez ${discount.toFixed(2)}€</p>
                 </div>
 
                 <div style="text-align: center; margin: 32px 0;">
@@ -147,13 +130,12 @@ export async function POST(
 
         return NextResponse.json({
             success: true,
-            message: `Discount of ${discountPercentage}% applied successfully`,
+            message: `${offerLabel(offer)} appliquée`,
             newPrice: {
-                totalPriceTTC: newPriceTTC.toFixed(2),
-                totalPriceHT: newPriceHT.toFixed(2),
-                tvaAmount: newTVA.toFixed(2),
-                discountAmount: discountAmount.toFixed(2),
-                discountPercentage,
+                totalPriceTTC: ttc.toFixed(2),
+                totalPriceHT: ht.toFixed(2),
+                tvaAmount: tva.toFixed(2),
+                discountAmount: discount.toFixed(2),
             },
         });
     } catch (error) {

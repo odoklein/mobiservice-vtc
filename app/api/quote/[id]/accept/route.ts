@@ -3,6 +3,7 @@ import { isValidQuoteToken } from '@/lib/auth/quote-link';
 import { db } from '@/lib/db';
 import { bookings } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { appliedOffer, offerLabel } from '@/lib/booking/offers';
 import { DRIVER, DRIVER_RECIPIENTS } from '@/lib/constants';
 import { FROM_EMAIL, sendEmailOrThrow, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
 
@@ -47,6 +48,8 @@ export async function POST(
             );
         }
 
+        const offer = appliedOffer(booking);
+
         // Update status to quote_accepted
         await db
             .update(bookings)
@@ -89,7 +92,7 @@ export async function POST(
                 <div style="background: #fff; padding: 20px; border: 2px solid #5CD85A; border-radius: 8px; margin: 24px 0; text-align: center;">
                   <p style="margin: 0 0 8px 0; color: #666; font-size: 14px;">Montant Total</p>
                   <p style="margin: 0; font-size: 32px; font-weight: bold; color: #0A0A0A;">${booking.totalPriceTTC}€ TTC</p>
-                  ${booking.discountPercentage ? `<p style="margin: 8px 0 0 0; color: #5CD85A; font-weight: bold;">Remise de ${booking.discountPercentage}% appliquée</p>` : ''}
+                  ${offer ? `<p style="margin: 8px 0 0 0; color: #5CD85A; font-weight: bold;">Offre commerciale : ${offerLabel(offer)}</p>` : ''}
                 </div>
 
                 <div style="background: #e3f2fd; padding: 16px; border-radius: 8px; border-left: 4px solid #2196f3; margin: 24px 0;">

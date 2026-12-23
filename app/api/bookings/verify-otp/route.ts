@@ -4,6 +4,8 @@ import { db } from '@/lib/db';
 import { bookings, otpVerifications } from '@/lib/db/schema';
 import { eq, and, gte } from 'drizzle-orm';
 import { FROM_EMAIL, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { sendDriverNotification } from '@/lib/email/driver-notification';
+import { AWAITING_APPROVAL_STATUSES } from '@/lib/constants';
 import { describeReturn, isAwaitingForfaitPrice, paymentLabel } from '@/lib/booking/trip-rules';
 
 // Verify OTP and confirm booking for cash payment
@@ -56,9 +58,12 @@ export async function POST(request: NextRequest) {
     await db
       .update(bookings)
       .set({
-        // Une demande de forfait reste en attente tant que son prix n'est pas fixé
-        status: current && isAwaitingForfaitPrice(current) ? 'quote_pending' : 'quote_sent',
-        paymentStatus: 'pending',
+        // Une demande de forfait reste en attente tant que son prix n'est pas fixé.
+        // Une demande que MobiService VTC a déjà traitée garde son statut.
+        ...(current && AWAITING_APPROVAL_STATUSES.includes(current.status) && {
+          status: isAwaitingForfaitPrice(current) ? 'quote_pending' : 'quote_sent',
+          paymentStatus: 'pending',
+        }),
         otpVerified: true,
       })
       .where(eq(bookings.id, bookingId));
@@ -82,6 +87,16 @@ export async function POST(request: NextRequest) {
 
     const awaitingPrice = isAwaitingForfaitPrice(booking);
     const retour = describeReturn(booking);
+
+    // L'adresse du client est vérifiée : MobiService VTC reçoit la demande (une seule fois)
+    if (EMAIL_ENABLED && !current?.otpVerified) {
+      try {
+        await sendDriverNotification(booking);
+        console.log(`[EMAIL] Driver notification sent for booking #${booking.id}`);
+      } catch (emailError) {
+        console.error('[EMAIL] Driver notification failed:', emailError);
+      }
+    }
 
     // Send "Your Quote" email with Resend
     if (EMAIL_ENABLED) {

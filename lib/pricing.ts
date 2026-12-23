@@ -83,37 +83,6 @@ import { getPricingConfig, getPricingConfigSync } from './services/pricing-servi
 
 const TVA_RATE = 0.10; // 10% TVA
 
-// Export FORFAITS for display (loaded from dynamic config with fallback)
-// Initialize with fallback values for immediate use
-export let FORFAITS: Array<{ hours: number; maxKm: number; day: number; night: number }> = [
-  { hours: 0.5, maxKm: 45, day: 58, night: 70 },
-  { hours: 1, maxKm: 90, day: 116, night: 140 },
-  { hours: 1.5, maxKm: 135, day: 174, night: 210 },
-  { hours: 2, maxKm: 180, day: 232, night: 280 },
-  { hours: 2.5, maxKm: 225, day: 290, night: 337.50 },
-  { hours: 3, maxKm: 270, day: 348, night: 390 },
-  { hours: 3.5, maxKm: 315, day: 406, night: 455 },
-  { hours: 4, maxKm: 360, day: 464, night: 520 },
-  { hours: 4.5, maxKm: 405, day: 522, night: 585 },
-  { hours: 5, maxKm: 450, day: 580, night: 650 },
-  { hours: 5.5, maxKm: 495, day: 638, night: 715 },
-  { hours: 6, maxKm: 540, day: 660, night: 750 },
-  { hours: 6.5, maxKm: 585, day: 715, night: 812.50 },
-  { hours: 7, maxKm: 630, day: 735, night: 840 },
-  { hours: 7.5, maxKm: 675, day: 787.50, night: 900 },
-  { hours: 8, maxKm: 720, day: 840, night: 960 },
-];
-
-// Update FORFAITS from config when available (async, non-blocking)
-// Only on server-side to avoid client-side database errors
-if (typeof window === 'undefined') {
-  getPricingConfig().then((config) => {
-    FORFAITS = config.forfaits;
-  }).catch(() => {
-    // Keep fallback values if config fails to load
-  });
-}
-
 // ============================================================================
 // HELPER FUNCTIONS
 // ============================================================================

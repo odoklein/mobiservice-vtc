@@ -1,19 +1,20 @@
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet, Font } from '@react-pdf/renderer';
 import type { Booking } from '@/lib/db/schema';
-import { describeReturn, isAwaitingForfaitPrice, passengerKm, paymentLabel } from '@/lib/booking/trip-rules';
+import { appliedOffer, offerLabel, priceBeforeOffer } from '@/lib/booking/offers';
+import { describeReturn, isAwaitingForfaitPrice, passengerKm, paymentLabel, returnLine } from '@/lib/booking/trip-rules';
 
 // Styles pour le PDF
 const styles = StyleSheet.create({
   page: {
-    padding: 32,
+    padding: 26,
     fontSize: 10,
     fontFamily: 'Helvetica',
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 9,
     paddingBottom: 10,
     borderBottomWidth: 3,
     borderBottomColor: '#00FF88',
@@ -54,13 +55,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#000000',
     padding: 9,
-    marginBottom: 12,
+    marginBottom: 9,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
   legalColumn: {
     width: '48%',
-    lineHeight: 1.5,
+    lineHeight: 1.35,
     fontSize: 9,
   },
   legalHeading: {
@@ -72,7 +73,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#f9f9f9',
     padding: 9,
     borderRadius: 8,
-    marginBottom: 12,
+    marginBottom: 9,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
@@ -92,8 +93,21 @@ const styles = StyleSheet.create({
     padding: 8,
     borderLeftWidth: 4,
     borderLeftColor: '#00FF88',
-    marginBottom: 12,
+    marginBottom: 9,
     borderRadius: 4,
+  },
+  billingAddress: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    marginTop: 10,
+    marginBottom: 2,
+    fontSize: 10,
+  },
+  billingAddressLine: {
+    flexGrow: 1,
+    borderBottomWidth: 1,
+    borderBottomColor: '#999999',
+    borderBottomStyle: 'dotted',
   },
   sectionTitle: {
     fontSize: 12,
@@ -139,7 +153,8 @@ const styles = StyleSheet.create({
   totalLine: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    padding: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
     borderBottomWidth: 1,
     borderBottomColor: '#eeeeee',
   },
@@ -158,8 +173,8 @@ const styles = StyleSheet.create({
     color: '#00FF88',
   },
   footer: {
-    marginTop: 14,
-    paddingTop: 10,
+    marginTop: 9,
+    paddingTop: 8,
     borderTopWidth: 2,
     borderTopColor: '#eeeeee',
     textAlign: 'center',
@@ -206,6 +221,7 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
   const isOrderForm = type === 'bon' || type === 'bdr';
   const returnLeg = describeReturn(booking);
   const km = passengerKm(booking);
+  const offer = appliedOffer(booking);
   const awaitingPrice = isAwaitingForfaitPrice(booking);
   const money = (n: number) => (awaitingPrice ? 'À définir' : `${n.toFixed(2)}€`);
   const reservedAt = new Date(booking.createdAt).toLocaleString('fr-FR', {
@@ -320,6 +336,13 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
             {booking.guestEmail}{'\n'}
             {booking.guestPhone}
           </Text>
+          {/* Ligne à remplir à la main sur le document imprimé, au moment du règlement */}
+          {!isDevis && (
+            <View style={styles.billingAddress}>
+              <Text style={{ fontWeight: 'bold' }}>Adresse de facturation : </Text>
+              <View style={styles.billingAddressLine} />
+            </View>
+          )}
         </View>
 
         {/* Table */}
@@ -337,6 +360,7 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
               </Text>
               <Text style={styles.itemDetails}>
                 Prise en charge le {new Date(booking.pickupDate).toLocaleDateString('fr-FR')} à {booking.pickupTime}{'\n'}
+                {returnLeg ? `${returnLine(booking)}\n` : ''}
                 De {booking.pickupAddress}{'\n'}
                 à {booking.dropoffAddress}{'\n'}
                 {booking.passengers} passagers | {booking.luggage} bagages
@@ -351,6 +375,18 @@ export const InvoicePDF: React.FC<PDFDocumentProps> = ({ type, booking, company,
 
         {/* Totals */}
         <View style={styles.totalsSection} wrap={false}>
+          {offer && (
+            <>
+              <View style={styles.totalLine}>
+                <Text>Prix avant remise TTC</Text>
+                <Text>{money(priceBeforeOffer(booking))}</Text>
+              </View>
+              <View style={styles.totalLine}>
+                <Text>Offre commerciale : {offerLabel(offer)}</Text>
+                <Text>-{money(Number(booking.discountAmount))}</Text>
+              </View>
+            </>
+          )}
           {tvaApplicable && (
             <>
               <View style={styles.totalLine}>

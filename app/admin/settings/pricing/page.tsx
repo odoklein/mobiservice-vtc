@@ -266,7 +266,7 @@ export default function PricingSettingsPage() {
               { key: 'description', label: 'Description', editable: true },
             ]}
             onSave={handleSaveRule}
-            title="Forfait agglomération (≤25km A/R)"
+            title="Forfait agglomération (≤26km A/R)"
           />
         );
 

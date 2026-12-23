@@ -6,16 +6,17 @@ import { eq } from 'drizzle-orm';
 import { getAdminFromRequest } from '@/lib/auth/admin';
 import { DRIVER, CONTACT } from '@/lib/constants';
 import { FROM_EMAIL, sendMail, EMAIL_ENABLED } from '@/lib/email/resend';
+import { offerLabel, parseOffer, priceWithOffer } from '@/lib/booking/offers';
 import { describeReturn, isAwaitingForfaitPrice, paymentLabel } from '@/lib/booking/trip-rules';
 
 /**
  * POST /api/admin/bookings/[id]/accept-quote
  * 
- * Driver accepts a quote request, optionally with a discount.
+ * Driver accepts a quote request, optionally with a commercial offer (see lib/booking/offers.ts).
  * This is the ONLY way to confirm a quote - the client cannot accept directly.
  * 
  * Body:
- * - discountPercentage?: number (5, 8, or 12)
+ * - offer?: { type: 'welcome' | 'loyalty', value: 5 | 10 | 15 | 20 | 25 | 30 }
  * - notes?: string (internal admin notes)
  */
 export async function POST(
@@ -37,7 +38,11 @@ export async function POST(
         }
 
         const body = await request.json().catch(() => ({}));
-        const { discountPercentage, notes } = body;
+        const { notes } = body;
+        const offer = parseOffer(body.offer);
+        if (offer === undefined) {
+            return NextResponse.json({ message: 'Offre commerciale invalide' }, { status: 400 });
+        }
 
         // Fetch booking
         const [booking] = await db
@@ -68,35 +73,14 @@ export async function POST(
         }
 
         const now = new Date();
-        let finalPriceTTC = parseFloat(booking.totalPriceTTC);
-        let finalPriceHT = parseFloat(booking.totalPriceHT);
-        let finalTVA = parseFloat(booking.tvaAmount || '0');
-        let discountAmount: number | null = null;
-        let appliedDiscount: number | null = null;
-
-        // Apply discount if provided
-        if (discountPercentage) {
-            const validDiscounts = [5, 8, 12];
-            if (!validDiscounts.includes(discountPercentage)) {
-                return NextResponse.json(
-                    { message: 'Remise invalide. Doit être 5, 8 ou 12%' },
-                    { status: 400 }
-                );
-            }
-
-            // Calculate original price (before any previous discount)
-            let basePrice = finalPriceTTC;
-            if (booking.discountAmount) {
-                basePrice = finalPriceTTC + parseFloat(booking.discountAmount);
-            }
-
-            // Calculate new discount
-            discountAmount = (basePrice * discountPercentage) / 100;
-            finalPriceTTC = basePrice - discountAmount;
-            finalPriceHT = finalPriceTTC / 1.10; // Remove 10% TVA
-            finalTVA = finalPriceTTC - finalPriceHT;
-            appliedDiscount = discountPercentage;
+        // Offre choisie par MobiService VTC, ou aucune remise (une remise précédente est alors retirée)
+        const { discount, ttc, ht, tva } = priceWithOffer(booking, offer);
+        if (ttc <= 0) {
+            return NextResponse.json({ message: 'La remise dépasse le prix de la course' }, { status: 400 });
         }
+        const finalPriceTTC = ttc;
+        const finalPriceHT = ht;
+        const finalTVA = tva;
 
         // Update booking to confirmed
         const [updatedBooking] = await db
@@ -107,8 +91,8 @@ export async function POST(
                 adminConfirmedAt: now,
                 confirmedAt: now,
                 adminNotes: notes || booking.adminNotes,
-                discountPercentage: appliedDiscount,
-                discountAmount: discountAmount?.toFixed(2) || booking.discountAmount,
+                discountPercentage: offer?.type === 'loyalty' ? offer.value : null,
+                discountAmount: offer ? discount.toFixed(2) : null,
                 totalPriceTTC: finalPriceTTC.toFixed(2),
                 totalPriceHT: finalPriceHT.toFixed(2),
                 tvaAmount: finalTVA.toFixed(2),
@@ -118,20 +102,12 @@ export async function POST(
             .where(eq(bookings.id, bookingId))
             .returning();
 
-        console.log(`[QUOTE ACCEPTED] Booking ${bookingId} accepted by admin ${admin.adminId}${appliedDiscount ? ` with ${appliedDiscount}% discount` : ''}`);
+        console.log(`[QUOTE ACCEPTED] Booking ${bookingId} accepted by admin ${admin.adminId}${offer ? ` with ${offerLabel(offer)}` : ''}`);
 
         // Send confirmation email to customer - THIS IS THE ONLY EMAIL SENT
         if (EMAIL_ENABLED && booking.guestEmail) {
             try {
                 const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-
-                const discountHtml = appliedDiscount ? `
-                    <div style="background: linear-gradient(135deg, #5CD85A 0%, #4BC449 100%); color: #0A0A0A; padding: 16px; border-radius: 12px; text-align: center; margin: 24px 0;">
-                        <p style="margin: 0; font-size: 14px;">🎁 Remise exceptionnelle appliquée</p>
-                        <p style="margin: 4px 0 0 0; font-size: 28px; font-weight: bold;">-${appliedDiscount}%</p>
-                        <p style="margin: 4px 0 0 0; font-size: 14px;">Vous économisez ${discountAmount?.toFixed(2)}€</p>
-                    </div>
-                ` : '';
 
                 await sendMail({
                     from: FROM_EMAIL,
@@ -141,7 +117,7 @@ export async function POST(
                         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background-color: #f8fafc; border-radius: 24px; overflow: hidden; border: 1px solid #e2e8f0;">
                             <!-- Header with Price (Step 2 Style) -->
                             <div style="background: linear-gradient(135deg, #0A0A0A 0%, #1A1A1A 100%); padding: 40px 32px; text-align: left; position: relative;">
-                                <div style="display: flex; justify-content:建设; align-items: flex-start;">
+                                <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                                     <div style="flex: 1;">
                                         <p style="color: rgba(255,255,255,0.5); font-size: 14px; font-weight: 500; margin: 0 0 8px 0;">Réservation Confirmée</p>
                                         <h2 style="color: #5CD85A; font-size: 48px; font-weight: 800; margin: 0; line-height: 1;">${finalPriceTTC.toFixed(2)}€</h2>
@@ -197,10 +173,10 @@ export async function POST(
                                     <p style="margin: 0;"><strong>Règlement :</strong> ${paymentLabel(booking.paymentMethod)}</p>
                                 </div>
 
-                                ${appliedDiscount ? `
+                                ${offer ? `
                                     <div style="background: #ecfdf5; border: 1px dashed #10b981; border-radius: 16px; padding: 16px; margin-bottom: 32px; text-align: center;">
-                                        <p style="margin: 0; color: #065f46; font-size: 14px; font-weight: 600;">🎁 Remise de ${appliedDiscount}% appliquée !</p>
-                                        <p style="margin: 4px 0 0 0; color: #047857; font-size: 12px;">Vous économisez ${discountAmount?.toFixed(2)}€ sur ce trajet.</p>
+                                        <p style="margin: 0; color: #065f46; font-size: 14px; font-weight: 600;">🎁 Offre commerciale : ${offerLabel(offer)}</p>
+                                        <p style="margin: 4px 0 0 0; color: #047857; font-size: 12px;">Vous économisez ${discount.toFixed(2)}€ sur ce trajet.</p>
                                     </div>
                                 ` : ''}
 
@@ -249,16 +225,13 @@ export async function POST(
 
         return NextResponse.json({
             success: true,
-            message: appliedDiscount
-                ? `Demande acceptée avec ${appliedDiscount}% de remise`
-                : 'Demande acceptée',
+            message: offer ? `Demande acceptée avec ${offerLabel(offer)}` : 'Demande acceptée',
             booking: updatedBooking,
             finalPrice: {
                 totalPriceTTC: finalPriceTTC.toFixed(2),
                 totalPriceHT: finalPriceHT.toFixed(2),
                 tvaAmount: finalTVA.toFixed(2),
-                discountPercentage: appliedDiscount,
-                discountAmount: discountAmount?.toFixed(2),
+                discountAmount: discount.toFixed(2),
             },
         });
     } catch (error) {

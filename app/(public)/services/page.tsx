@@ -103,7 +103,7 @@ export default function ServicesPage() {
 
                   <div className="flex items-center justify-between pt-6 border-t border-gray-100">
                     <div>
-                      <span className="text-sm text-gray-500">À partir de</span>
+                      <span className="text-sm text-gray-500">Tarif</span>
                       <div className="text-xl font-bold text-[#5CD85A]">{service.priceInfo}</div>
                     </div>
                     <Button asChild className="bg-[#0A0A0A] hover:bg-[#1a1a1a] text-white rounded-xl">

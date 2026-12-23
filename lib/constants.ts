@@ -75,91 +75,19 @@ export const SERVICES = [
     name: 'Transfert Aller Simple (A/S) et Aller Retour (A/R)',
     description: 'Transfert direct de votre point de départ à votre destination',
     icon: '🚗',
-    priceInfo: 'À partir de 33€ TTC',
+    priceInfo: 'Estimation en ligne',
     illustration: '/90 (2).jpg',
   },
   {
     id: 'hourly',
     name: 'Transfert Forfaitaire',
-    description: 'Sur demande : indiquez la date, les lieux et l’heure de prise en charge, MobiService VTC fixe votre forfait (de 0h30 à 8h00) et son prix. Retour uniquement le même jour.',
+    description: 'Chauffeur à disposition de 30 minutes à 8 heures (paliers de 30 min). Forfaits de ½ H à 8H disponibles. Retour uniquement le même jour.',
     icon: '⏰',
     priceInfo: 'Demandez votre réservation',
     illustration: '/Gemini_Generated_Image_aimpniaimpniaimp.png',
   },
 ];
 
-
-// Pricing - Grille Tarifaire 2026
-export const PRICING = {
-  // Day rate: 7h-20h (except Sun & Holidays)
-  // Night rate: 20h-7h + Sundays & Holidays
-
-  // Base hourly rate TTC
-  hourlyBase: {
-    day: { ht: 30, ttc: 33 },
-    night: { ht: 43.18, ttc: 47.50 },
-  },
-
-  // Per km rates TTC
-  perKm: {
-    agglomeration: { day: 1.32, night: 1.90 }, // Forfait agglomération ≤ 25km A/R (~33€/47.50€)
-    tpRate: { day: 1.32, night: 1.90 }, // Tarif TP constant
-  },
-
-  // Forfaits TTC (1H à 8H, paliers 30 min)
-  forfaits: [
-    { hours: 1, maxKm: 90, day: 116, night: 140, label: 'Forfait 1H / 90km' },
-    { hours: 1.5, maxKm: 135, day: 174, night: 210, label: 'Forfait 1H30 / 135km' },
-    { hours: 2, maxKm: 180, day: 232, night: 280, label: 'Forfait 2H / 180km' },
-    { hours: 2.5, maxKm: 225, day: 290, night: 337.50, label: 'Forfait 2H30 / 225km' },
-    { hours: 3, maxKm: 270, day: 348, night: 390, label: 'Forfait 3H / 270km' },
-    { hours: 3.5, maxKm: 315, day: 406, night: 455, label: 'Forfait 3H30 / 315km' },
-    { hours: 4, maxKm: 360, day: 464, night: 520, label: 'Forfait 4H / 360km' },
-    { hours: 4.5, maxKm: 405, day: 522, night: 585, label: 'Forfait 4H30 / 405km' },
-    { hours: 5, maxKm: 450, day: 580, night: 650, label: 'Forfait 5H / 450km' },
-    { hours: 5.5, maxKm: 495, day: 638, night: 715, label: 'Forfait 5H30 / 495km' },
-    { hours: 6, maxKm: 540, day: 660, night: 750, label: 'Forfait 6H / 540km' },
-    { hours: 6.5, maxKm: 585, day: 715, night: 812.50, label: 'Forfait 6H30 / 585km' },
-    { hours: 7, maxKm: 630, day: 735, night: 840, label: 'Forfait 7H / 630km' },
-    { hours: 7.5, maxKm: 675, day: 787.50, night: 900, label: 'Forfait 7H30 / 675km' },
-    { hours: 8, maxKm: 720, day: 840, night: 960, label: 'Forfait 8H / 720km' },
-  ],
-
-  // Extra hour beyond forfait TTC
-  extraHour: { day: 116, night: 140 },
-
-  // MDA (Mise à disposition) - 15 min gratuites, puis par tranche de 15 min entamée
-  mda: {
-    freeMinutes: 15,
-    per15MinDay: 18,   // 18 € TTC / 15 min (jour)
-    per15MinNight: 27, // 27 € TTC / 15 min (nuit)
-    dayPerMin: 1.20,   // legacy fallback
-    nightPerMin: 1.80,
-  },
-
-  // Airport transfers (estimated)
-  airport: {
-    geneva: { day: 116, night: 130 },
-    lyonStExupery: { day: 232, night: 260 },
-  },
-
-  // TVA rate
-  tvaRate: 0.10,
-
-  // Minimum price
-  minPriceTTC: 33, // 33€ minimum
-
-  // Notes
-  notes: [
-    'Tarif jour: 7h00 à 20h00 (sauf Dim & JF)',
-    'Tarif nuit: 20h00 à 7h00 + Dim & JF (24/24)',
-    'Forfait agglomération: jusqu\'à 25 km A/R (33€ jour / 47,50€ nuit)',
-    'Minimum de réservation: 33€ TTC',
-    'Tous les trajets incluent le retour au dépôt (règle n°1)',
-    'Péages inclus sur les prix estimés',
-    'Devis valable 5 jours',
-  ],
-};
 
 // Contact info
 export const CONTACT = {

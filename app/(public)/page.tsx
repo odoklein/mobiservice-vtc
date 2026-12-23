@@ -1,7 +1,16 @@
 import Link from 'next/link';
 import Image from 'next/image';
-import { VALUES, SERVICES, DRIVER, BRAND, CONTACT } from '@/lib/constants';
-import { ArrowRight, Star, Shield, Clock, Phone, MapPin, Users, Calendar, CheckCircle2 } from 'lucide-react';
+import { VALUES, CONTACT } from '@/lib/constants';
+import { ArrowRight, Star, Shield, Check, Clock, Phone, MapPin, Calendar, CheckCircle2 } from 'lucide-react';
+
+const HERO_POINTS = [
+  'Chauffeur professionnel',
+  'Service disponible 24h/24 et 7j/7',
+  'Véhicule électrique confortable et spacieux',
+  'Transport vers stations de ski des Alpes',
+  'Réservation simple et rapide',
+  'Longues distances et transport touristique',
+];
 
 export default function Home() {
   return (
@@ -28,49 +37,31 @@ export default function Home() {
                 {/* Location Tag */}
                 <div className="inline-flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-[#00FF88]/10 border border-[#00FF88]/20">
                   <div className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#00FF88] animate-pulse"></div>
-                  <span className="text-[#00FF88] text-xs sm:text-sm font-medium">Haute-Savoie & environs • France • Europe</span>
+                  <span className="text-[#00FF88] text-xs sm:text-sm font-medium">Haute-Savoie • Rhône-Alpes • France • Europe</span>
                 </div>
 
-                {/* Headline with creative styling */}
-                <div className="space-y-2 sm:space-y-3">
-                  <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-4xl xl:text-6xl font-black leading-[0.95] tracking-tight">
-                    <span className="text-white block">L'Excellence du</span>
-                    <span className="text-white block"><span className="text-[#00FF88] relative inline-block">
-                      Transport
-                      <svg className="absolute -bottom-1 sm:-bottom-2 left-0 w-full" viewBox="0 0 200 8" fill="none">
-                        <path d="M0 4C50 0 150 8 200 4" stroke="#00FF88" strokeWidth="3" strokeLinecap="round" />
-                      </svg>
-                    </span> Privé</span>
-                    <span className="text-[#00FF88] block relative inline-block">
-                      avec Chauffeur
-                      <svg className="absolute -bottom-1 sm:-bottom-2 left-0 w-full" viewBox="0 0 200 8" fill="none">
-                        <path d="M0 4C50 0 150 8 200 4" stroke="#00FF88" strokeWidth="3" strokeLinecap="round" />
-                      </svg>
-                    </span>
+                {/* Présentation (texte fourni par MobiService VTC) */}
+                <div className="space-y-4 text-sm sm:text-base lg:text-sm xl:text-base text-white/75 leading-relaxed max-w-xl">
+                  <h1 className="text-white font-bold text-2xl sm:text-3xl lg:text-2xl xl:text-3xl leading-tight tracking-tight">
+                    MOBI SERVICE VTC <span className="text-[#00FF88]">vous accompagne</span> pour tous vos déplacements privés et professionnels en Rhône-Alpes et dans les Alpes.
                   </h1>
-                </div>
-
-                {/* Description */}
-                <p className="text-sm sm:text-base lg:text-sm xl:text-lg text-white/60 leading-relaxed max-w-md">
-                  Pour tous vos déplacements professionnels et/ou personnels, votre chauffeur privé en Haute-Savoie saura vous accompagner en répondant à vos attentes. <span className="text-white/80 font-medium">Confort, ponctualité et discrétion</span>, avec MobiService VTC découvrez la mobilité en toute sérénité.
-                </p>
-
-                {/* Stats - Responsive cards */}
-                <div className="flex gap-2 sm:gap-3 lg:gap-2 xl:gap-4">
-                  <div className="flex-1 p-2.5 sm:p-3 lg:p-2 xl:p-4 rounded-xl sm:rounded-2xl bg-white/5 border border-white/5">
-                    <div className="text-xl sm:text-2xl lg:text-xl xl:text-3xl font-black text-white">15<span className="text-[#00FF88]">+</span></div>
-                    <div className="text-[10px] sm:text-xs text-white/40 mt-0.5 sm:mt-1">ans d'exp.</div>
-                  </div>
-                  <div className="flex-1 p-2.5 sm:p-3 lg:p-2 xl:p-4 rounded-xl sm:rounded-2xl bg-white/5 border border-white/5">
-                    <div className="text-xl sm:text-2xl lg:text-xl xl:text-3xl font-black text-white flex items-center gap-0.5 sm:gap-1">
-                      5.0 <Star className="h-3.5 w-3.5 sm:h-4 sm:w-4 lg:h-3.5 lg:w-3.5 xl:h-5 xl:w-5 text-[#00FF88] fill-[#00FF88]" />
-                    </div>
-                    <div className="text-[10px] sm:text-xs text-white/40 mt-0.5 sm:mt-1">avis</div>
-                  </div>
-                  <div className="flex-1 p-2.5 sm:p-3 lg:p-2 xl:p-4 rounded-xl sm:rounded-2xl bg-[#00FF88]/10 border border-[#00FF88]/20">
-                    <div className="text-xl sm:text-2xl lg:text-xl xl:text-3xl font-black text-[#00FF88]">24/7</div>
-                    <div className="text-[10px] sm:text-xs text-[#00FF88]/60 mt-0.5 sm:mt-1">dispo</div>
-                  </div>
+                  <p>
+                    Spécialiste des transferts vers les stations de ski (Courchevel, Méribel, Val Thorens, Les Arcs, Tignes, Val d&apos;Isère, Megève, Chamonix…), nous proposons un service VTC haut de gamme, confortable et fiable.
+                  </p>
+                  <p>
+                    Voyagez à bord d&apos;un véhicule électrique premium alliant silence, confort et respect de l&apos;environnement. Transferts gares et aéroports : Lyon Saint-Exupéry, Genève, Chambéry, Grenoble et Annecy.
+                  </p>
+                  <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2 text-white/90">
+                    {HERO_POINTS.map((point) => (
+                      <li key={point} className="flex items-start gap-2">
+                        <Check aria-hidden className="mt-[0.25em] h-4 w-4 flex-shrink-0 text-[#00FF88]" />
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                  <p>
+                    Choisissez un transport privé sécurisé et écologique pour vos séjours à la montagne et vos déplacements en Rhône-Alpes.
+                  </p>
                 </div>
 
                 {/* CTA */}
@@ -114,60 +105,6 @@ export default function Home() {
                           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 90vw, 50vw"
                         />
 
-                        {/* Subtle glowing serpentine road effect */}
-                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none overflow-hidden">
-                          <svg
-                            viewBox="0 0 400 150"
-                            className="w-full h-auto max-h-full opacity-60"
-                            preserveAspectRatio="xMidYMid meet"
-                          >
-                            {/* Glow filter */}
-                            <defs>
-                              <filter id="roadGlow" x="-50%" y="-50%" width="200%" height="200%">
-                                <feGaussianBlur stdDeviation="3" result="blur" />
-                                <feMerge>
-                                  <feMergeNode in="blur" />
-                                  <feMergeNode in="SourceGraphic" />
-                                </feMerge>
-                              </filter>
-                              <linearGradient id="roadGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                                <stop offset="0%" stopColor="#00FF88" stopOpacity="0" />
-                                <stop offset="20%" stopColor="#00FF88" stopOpacity="0.4" />
-                                <stop offset="50%" stopColor="#00FF88" stopOpacity="0.6" />
-                                <stop offset="80%" stopColor="#00FF88" stopOpacity="0.4" />
-                                <stop offset="100%" stopColor="#00FF88" stopOpacity="0" />
-                              </linearGradient>
-                            </defs>
-
-                            {/* Serpentine road path - S-curve */}
-                            <path
-                              d="M 0 75 
-                               C 50 75, 80 30, 130 30 
-                               S 200 120, 270 120 
-                               S 350 50, 400 75"
-                              fill="none"
-                              stroke="url(#roadGradient)"
-                              strokeWidth="4"
-                              strokeLinecap="round"
-                              filter="url(#roadGlow)"
-                            />
-
-                            {/* Dashed center line - plus marquant, visible sur fond noir */}
-                            <path
-                              d="M 0 75 
-                               C 50 75, 80 30, 130 30 
-                               S 200 120, 270 120 
-                               S 350 50, 400 75"
-                              fill="none"
-                              stroke="white"
-                              strokeWidth="2"
-                              strokeDasharray="10 14"
-                              strokeLinecap="round"
-                              opacity="0.9"
-                            />
-                          </svg>
-                        </div>
-
                         {/* Corner accent - smaller on mobile */}
                         <div className="absolute top-0 right-0 w-16 sm:w-20 lg:w-16 xl:w-24 h-16 sm:h-20 lg:h-16 xl:h-24">
                           <div className="absolute top-2 sm:top-3 lg:top-2 xl:top-4 right-2 sm:right-3 lg:right-2 xl:right-4 w-full h-full border-t-2 sm:border-t-3 lg:border-t-2 xl:border-t-4 border-r-2 sm:border-r-3 lg:border-r-2 xl:border-r-4 border-[#00FF88] rounded-tr-2xl sm:rounded-tr-3xl"></div>
@@ -199,28 +136,6 @@ export default function Home() {
                           </div>
                         </div>
                       </div>
-
-                      {/* Driver Image - Inside bottom right, mord sur la photo et le noir (1/3 photo, 2/3 noir) */}
-                      <div className="absolute bottom-4 right-4 sm:bottom-6 sm:right-6 lg:bottom-6 lg:right-2 xl:bottom-8 xl:-right-8 z-40">
-                        <div className="relative">
-                          {/* Image container - Bigger */}
-                          <div className="relative w-28 h-28 sm:w-32 sm:h-32 lg:w-32 lg:h-32 xl:w-40 xl:h-40 rounded-full overflow-hidden border-4 sm:border-[5px] xl:border-[6px] border-[#00FF88] shadow-2xl shadow-[#00FF88]/40">
-                            <Image
-                              src="/IMG_0046 (2).jpeg"
-                              alt="Chauffeur professionnel"
-                              fill
-                              className="object-cover"
-                            />
-                          </div>
-                          {/* Badge */}
-                          <div className="absolute -top-2 sm:-top-3 xl:-top-4 left-1/2 -translate-x-1/2 px-3 sm:px-4 xl:px-5 py-1 sm:py-1.5 xl:py-2 bg-[#00FF88] rounded-full shadow-xl">
-                            <div className="flex items-center gap-1 sm:gap-1.5">
-                              <Star className="h-3.5 w-3.5 sm:h-4 sm:w-4 xl:h-5 xl:w-5 text-black fill-black" />
-                              <span className="text-sm sm:text-base xl:text-lg font-bold text-black">5.0</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
                     </div>
 
                     {/* Floating info card - Only on larger screens */}
@@ -238,6 +153,24 @@ export default function Home() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Les 3 pavés, sous la photo */}
+                  <dl className="relative z-10 mx-4 sm:mx-6 lg:mx-0 mt-6 lg:mt-8 grid grid-cols-3 gap-2 sm:gap-3">
+                    <div className="flex flex-col-reverse justify-end p-2.5 sm:p-3 rounded-xl bg-white/5 border border-white/5">
+                      <dt className="text-xs text-white/60">ans d&apos;exp.</dt>
+                      <dd className="text-lg sm:text-xl font-black text-white">15<span className="text-[#00FF88]">+</span></dd>
+                    </div>
+                    <div className="flex flex-col-reverse justify-end p-2.5 sm:p-3 rounded-xl bg-white/5 border border-white/5">
+                      <dt className="text-xs text-white/60">avis</dt>
+                      <dd className="text-lg sm:text-xl font-black text-white flex items-center gap-1">
+                        5.0 <Star aria-hidden className="h-4 w-4 text-[#00FF88] fill-[#00FF88]" />
+                      </dd>
+                    </div>
+                    <div className="flex flex-col-reverse justify-end p-2.5 sm:p-3 rounded-xl bg-[#00FF88]/10 border border-[#00FF88]/20">
+                      <dt className="text-xs text-[#00FF88]/80">dispo</dt>
+                      <dd className="text-lg sm:text-xl font-black text-[#00FF88]">24/7</dd>
+                    </div>
+                  </dl>
                 </div>
               </div>
 
@@ -306,10 +239,6 @@ export default function Home() {
                         Transfert A/R : retour planifié avec trajet identique de 1 à 3 jours après l&apos;aller.
                       </p>
                       <div className="flex items-center gap-3 flex-wrap">
-                        <div>
-                          <span className="text-[10px] sm:text-xs text-white/40 uppercase tracking-wider">À partir de</span>
-                          <div className="text-xl sm:text-2xl lg:text-xl xl:text-2xl font-bold text-[#00FF88]">33€ TTC</div>
-                        </div>
                         <div className="flex items-center gap-2 px-3 sm:px-5 py-2 sm:py-3 rounded-full bg-[#00FF88] text-black font-semibold text-xs sm:text-sm group-hover:shadow-lg group-hover:shadow-[#00FF88]/30 transition-all duration-500">
                           <span className="hidden sm:inline">Demander une estimation</span>
                           <span className="sm:hidden">Estimer</span>
@@ -359,8 +288,10 @@ export default function Home() {
                       <h3 className="text-lg sm:text-xl lg:text-lg xl:text-2xl font-bold text-white mb-2 leading-tight">
                         Transfert Forfaitaire
                       </h3>
-                      <p className="text-white/60 text-xs sm:text-sm lg:text-xs xl:text-base mb-2 leading-relaxed hidden sm:block">
-                        Sur demande : MobiService VTC fixe votre forfait (de 0h30 à 8h00) et son prix.
+                      <p className="text-white/60 text-xs sm:text-sm lg:text-xs xl:text-base mb-2 leading-relaxed">
+                        Chauffeur à disposition de 30 minutes à 8 heures (paliers de 30 min).
+                        <br />
+                        Forfaits de ½ H à 8H disponibles.
                       </p>
                       <p className="text-white/50 text-[10px] sm:text-xs mb-3 leading-tight">
                         Retour uniquement le même jour.

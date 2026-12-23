@@ -12,13 +12,14 @@ export const ROUND_TRIP_MIN_KM = 90;
 export const ROUND_TRIP_MAX_DAYS = 3;
 
 /**
- * Supplément aller-retour (€ TTC) selon la distance totale, par tranche de 45 km.
- * À partir de la dernière borne, le dernier montant s'applique.
+ * Supplément aller-retour (€ TTC) selon la distance totale, de jour comme de nuit et quel que
+ * soit le jour du retour (J à J+3). Au-delà de la dernière borne, le dernier montant s'applique.
  */
 export const ROUND_TRIP_SUPPLEMENTS: ReadonlyArray<{ upToKm: number; ttc: number }> = [
-  { upToKm: 135, ttc: 35 },
-  { upToKm: 180, ttc: 70 },
-  { upToKm: Infinity, ttc: 105 },
+  { upToKm: 270, ttc: 35 },
+  { upToKm: 495, ttc: 70 },
+  { upToKm: 720, ttc: 105 },
+  { upToKm: Infinity, ttc: 140 },
 ];
 
 /** Distance totale d'un aller-retour : le chauffeur vient, fait les deux sens, puis rentre. */
@@ -51,7 +52,10 @@ export function roundTripProblem(r: {
   if (r.totalKm != null && Number.isFinite(r.totalKm) && r.totalKm < ROUND_TRIP_MIN_KM) {
     return `L'aller-retour n'est pas proposé en dessous de ${ROUND_TRIP_MIN_KM} km au total. Merci de réserver un aller simple.`;
   }
-  if (!r.returnDate || !r.returnTime) return "Merci d'indiquer la date et l'heure du retour.";
+  // « Date invalide » ne doit pas passer : ses comparaisons sont toujours fausses
+  if (!r.returnDate || !r.returnTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.returnTime)) {
+    return "Merci d'indiquer la date et l'heure du retour.";
+  }
   const days = calendarDaysBetween(r.pickupDate, r.returnDate);
   if (days < 0 || days > ROUND_TRIP_MAX_DAYS) {
     return `Le retour doit avoir lieu le jour même ou au plus tard ${ROUND_TRIP_MAX_DAYS} jours après l'aller.`;
@@ -105,7 +109,20 @@ const longDate = (d: string | Date) =>
 export function describeReturn(b: BookingLike): string | null {
   if (b.tripType !== 'round-trip') return null;
   const date = longDate(b.returnDate ?? b.pickupDate);
-  return b.returnTime ? `${date} à ${b.returnTime}` : `${date} (le jour même)`;
+  const sameDay = isSameDayReturn(b) ? ' (le jour même)' : '';
+  return b.returnTime ? `${date} à ${b.returnTime}${sameDay}` : `${date}${sameDay}`;
+}
+
+const isSameDayReturn = (b: BookingLike) => !b.returnDate || calendarDaysBetween(b.pickupDate, b.returnDate) === 0;
+
+const shortDate = (d: string | Date) => new Date(d).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+
+/** Ligne du bon de commande : « Retour le jour même le 16/12/2026 à 10:00 » (null pour un aller simple). */
+export function returnLine(b: BookingLike): string | null {
+  if (b.tripType !== 'round-trip') return null;
+  return `Retour ${isSameDayReturn(b) ? 'le jour même ' : ''}le ${shortDate(b.returnDate ?? b.pickupDate)}${
+    b.returnTime ? ` à ${b.returnTime}` : ''
+  }`;
 }
 
 /** Distance du trajet client : les deux sens pour un aller-retour. */

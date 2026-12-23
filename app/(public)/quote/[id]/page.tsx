@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { BRAND, CONTACT, DRIVER, VTC_DEPOT } from '@/lib/constants';
+import { appliedOffer, offerLabel, offerValueLabel } from '@/lib/booking/offers';
 import { describeReturn, isAwaitingForfaitPrice, passengerKm, paymentLabel } from '@/lib/booking/trip-rules';
 import {
     IconArrowLeft,
@@ -228,6 +229,7 @@ export default function QuotePage() {
     const StatusIcon = statusConfig.icon;
     const retour = describeReturn(quote);
     const km = passengerKm(quote);
+    const offer = appliedOffer(quote);
     const isConfirmed = quote.status === 'confirmed';
     const isRefused = ['refused', 'quote_refused'].includes(quote.status);
 
@@ -301,11 +303,11 @@ export default function QuotePage() {
                 </div>
 
                 {/* Discount Banner */}
-                {quote.discountPercentage && (
+                {offer && (
                     <div className="bg-gradient-to-r from-green-500 to-emerald-600 text-white rounded-xl p-4 mb-6 flex items-center gap-3">
                         <IconDiscount className="h-8 w-8" />
                         <div>
-                            <p className="font-bold text-lg">Remise de {quote.discountPercentage}% appliquée !</p>
+                            <p className="font-bold text-lg">{offerLabel(offer)}</p>
                             <p className="text-sm opacity-90">Vous économisez {quote.discountAmount}€ sur votre trajet</p>
                         </div>
                     </div>
@@ -432,10 +434,10 @@ export default function QuotePage() {
                                         Règlement : {paymentLabel(quote.paymentMethod)}
                                     </p>
                                 </div>
-                                {quote.discountPercentage && (
+                                {offer && (
                                     <div className="text-right">
                                         <span className="inline-block bg-[#5CD85A] text-[#0A0A0A] px-3 py-1 rounded-full text-sm font-bold">
-                                            -{quote.discountPercentage}%
+                                            {offerValueLabel(offer)}
                                         </span>
                                     </div>
                                 )}

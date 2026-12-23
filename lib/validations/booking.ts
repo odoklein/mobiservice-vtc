@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emailProblem, normalizePhone, PHONE_ERROR } from './contact';
 
 export const bookingStepOneSchema = z.object({
   pickupAddress: z.string().min(5, 'Adresse de départ requise'),
@@ -81,8 +82,19 @@ export const bookingStepTwoSchema = z.object({
 
 export const bookingStepThreeSchema = z.object({
   guestName: z.string().min(2, 'Nom complet requis'),
-  guestEmail: z.string().email('Email valide requis'),
-  guestPhone: z.string().min(10, 'Numéro de téléphone valide requis'),
+  guestEmail: z.string().trim().superRefine((email, ctx) => {
+    const problem = emailProblem(email);
+    if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  }),
+  // Enregistré au format international (+33611223344)
+  guestPhone: z.string().transform((phone, ctx) => {
+    const number = normalizePhone(phone);
+    if (!number) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: PHONE_ERROR });
+      return z.NEVER;
+    }
+    return number;
+  }),
   cgvAccepted: z.literal(true, {
     errorMap: () => ({ message: "Vous devez accepter les CGV et la grille tarifaire" })
   }),

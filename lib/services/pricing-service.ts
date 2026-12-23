@@ -4,6 +4,16 @@
  * Client-safe: database imports only happen server-side
  */
 
+import { DEFAULT_FORFAITS } from '@/lib/pricing/forfait-grid';
+import {
+  DAY_RATES,
+  FORFAIT_AGGLOMERATION,
+  MDA_FREE_MINUTES,
+  MDA_RATE_DAY,
+  MDA_RATE_NIGHT,
+  NIGHT_RATES,
+} from '@/lib/pricing/tariffs-2026';
+
 // Conditional database imports (server-side only)
 const isServer = typeof window === 'undefined';
 
@@ -287,65 +297,24 @@ async function loadPricingFromDatabase(): Promise<PricingConfig | null> {
  */
 function getHardcodedPricing(): PricingConfig {
   return {
-    forfaits: [
-      { hours: 0.5, maxKm: 45, day: 58, night: 70 },
-      { hours: 1, maxKm: 90, day: 116, night: 140 },
-      { hours: 1.5, maxKm: 135, day: 174, night: 210 },
-      { hours: 2, maxKm: 180, day: 232, night: 280 },
-      { hours: 2.5, maxKm: 225, day: 290, night: 337.50 },
-      { hours: 3, maxKm: 270, day: 348, night: 390 },
-      { hours: 3.5, maxKm: 315, day: 406, night: 455 },
-      { hours: 4, maxKm: 360, day: 464, night: 520 },
-      { hours: 4.5, maxKm: 405, day: 522, night: 585 },
-      { hours: 5, maxKm: 450, day: 580, night: 650 },
-      { hours: 5.5, maxKm: 495, day: 638, night: 715 },
-      { hours: 6, maxKm: 540, day: 660, night: 750 },
-      { hours: 6.5, maxKm: 585, day: 715, night: 812.50 },
-      { hours: 7, maxKm: 630, day: 735, night: 840 },
-      { hours: 7.5, maxKm: 675, day: 787.50, night: 900 },
-      { hours: 8, maxKm: 720, day: 840, night: 960 },
-    ],
-    dayRates: {
-      tpRate: 1.32,
-      caRates: {
-        '0-25': 1.32,
-        '25-50': 1.32,
-        '50-75': 1.10,
-        '75-100': 0.90,
-        '100+': 0.70,
-      },
-    },
-    nightRates: {
-      tpRate: 1.90,
-      caRates: {
-        '0-25': 1.90,
-        '25-50': 1.70,
-        '50-75': 1.40,
-        '75-100': 1.10,
-        '100+': 0.70,
-      },
-    },
+    forfaits: DEFAULT_FORFAITS.map((f) => ({ ...f })),
+    dayRates: { tpRate: DAY_RATES.TP_RATE, caRates: { ...DAY_RATES.CA_RATES } },
+    nightRates: { tpRate: NIGHT_RATES.TP_RATE, caRates: { ...NIGHT_RATES.CA_RATES } },
     forfaitAgglomeration: {
-      day: 33.00,
-      night: 47.50,
-      thresholdKm: 25,
+      day: FORFAIT_AGGLOMERATION.day.ttc,
+      night: FORFAIT_AGGLOMERATION.night.ttc,
+      thresholdKm: FORFAIT_AGGLOMERATION.maxKm,
     },
-    mdaRates: {
-      day: 1.20,
-      night: 1.80,
-      freeMinutes: 10,
-      per15MinDay: 18,
-      per15MinNight: 27,
-    },
+    mdaRates: { day: MDA_RATE_DAY, night: MDA_RATE_NIGHT, freeMinutes: MDA_FREE_MINUTES },
     airportRates: {
       geneva: { day: 116, night: 130 },
       lyon: { day: 232, night: 260 },
     },
     extraHour: {
-      day: 116,
-      night: 130,
+      day: 110,
+      night: 136.4,
     },
-    minPrice: 33,
+    minPrice: 26,
   };
 }
 
