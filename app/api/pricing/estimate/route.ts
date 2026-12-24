@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAdminFromRequest } from '@/lib/auth/admin';
 import { buildDateTime, computeHourlyQuote, computeTransferQuote } from '@/lib/pricing/transfer-quote';
 
 /**
  * Cette route est publique : le client ne reçoit que son prix. Le détail du calcul (coût de
- * l'approche, supplément aller-retour, tarifs au km, dépôt) reste réservé à l'administration.
+ * l'approche, supplément aller-retour, tarifs au km, dépôt) n'est renvoyé qu'à un administrateur connecté.
  */
 function forCustomer<T extends { debugInfo?: unknown; depot?: unknown; pricing: object }>(estimation: T) {
   const { debugInfo: _debugInfo, depot: _depot, pricing, ...trip } = estimation;
@@ -25,6 +26,7 @@ function forCustomer<T extends { debugInfo?: unknown; depot?: unknown; pricing: 
  */
 export async function POST(request: NextRequest) {
   try {
+    const isAdmin = !!(await getAdminFromRequest());
     const body = await request.json();
 
     const {
@@ -74,7 +76,7 @@ export async function POST(request: NextRequest) {
           return NextResponse.json({ success: false, error: 'Durée de trajet forfaitaire invalide (0,5 à 24 h)' }, { status: 400 });
         }
         const { result } = await computeHourlyQuote({ pickup, dropoff, pickupDateTime, hours: h });
-        return NextResponse.json({ success: true, estimation: forCustomer(result) });
+        return NextResponse.json({ success: true, estimation: isAdmin ? result : forCustomer(result) });
       }
 
       const trip = tripType === 'round-trip' ? 'round-trip' : 'one-way';
@@ -94,7 +96,7 @@ export async function POST(request: NextRequest) {
         tripType: trip,
         waitingMinutes: Number(waitingMinutes) || 0,
       });
-      return NextResponse.json({ success: true, estimation: forCustomer(result) });
+      return NextResponse.json({ success: true, estimation: isAdmin ? result : forCustomer(result) });
     } catch (error) {
       console.error('Distance calculation error:', error);
       return NextResponse.json(

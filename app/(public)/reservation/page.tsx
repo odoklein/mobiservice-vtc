@@ -37,7 +37,8 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { CONTACT, POPULAR_LOCATIONS } from '@/lib/constants';
-import { isFrenchHoliday } from '@/lib/holidays';
+import { getHolidayName, isFrenchHoliday } from '@/lib/holidays';
+import { PriceDetail } from '@/components/reservation/price-detail';
 import { ROUND_TRIP_MAX_DAYS, ROUND_TRIP_MIN_KM } from '@/lib/booking/trip-rules';
 import { emailProblem, normalizePhone, PHONE_ERROR } from '@/lib/validations/contact';
 
@@ -170,6 +171,10 @@ const isNightSlot = (day: Date | null, time: string) => {
   return h < 7 || h >= 20 || (!!day && (day.getDay() === 0 || isFrenchHoliday(day)));
 };
 
+/** Pourquoi toute la journée est au tarif de nuit : « Noël », « dimanche »… (null un jour normal). */
+const nightDayReason = (day: Date | null): string | null =>
+  !day ? null : getHolidayName(day) ? `jour férié (${getHolidayName(day)})` : day.getDay() === 0 ? 'dimanche' : null;
+
 interface Place {
   label: string;
   lat: number;
@@ -190,6 +195,8 @@ interface Estimation {
     rateType: string;
     dayName: string;
     tollInfo?: { detected: boolean; cost: number; details: string; totalIncluded: number };
+    /** Renvoyé seulement à l'administrateur connecté. */
+    breakdown?: Record<string, number | string | boolean>;
     mad?: { minutes: number; freeMinutes: number; chargeableMinutes: number; cost: number };
   };
 }
@@ -659,6 +666,7 @@ function TimeGrid({
   day: Date | null;
   compact?: boolean;
 }) {
+  const nightReason = nightDayReason(day);
   const isDisabled = (t: string) => {
     if (!minDateTime || !day) return false;
     return combineDateTime(day, t) < minDateTime;
@@ -668,12 +676,21 @@ function TimeGrid({
     <div>
       <div className="relative">
       <div className={`${compact ? 'max-h-60' : 'max-h-[26rem]'} space-y-5 overflow-y-auto pb-6 pr-1 [scrollbar-width:thin]`}>
+        {nightReason && (
+          <p className="flex items-start gap-2 rounded-xl bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900">
+            <IconMoon size={14} className="mt-0.5 shrink-0" aria-hidden />
+            <span>
+              <strong>Tarif de nuit toute la journée</strong> : {nightReason}.
+            </span>
+          </p>
+        )}
         {TIME_GROUPS.map((group) => {
+          const GroupIcon = nightReason ? IconMoon : group.icon;
           return (
             <div key={group.label}>
               <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">
-                <group.icon size={14} aria-hidden />
-                {group.label}
+                <GroupIcon size={14} aria-hidden />
+                {nightReason && group.label === 'Jour' ? 'En journée' : group.label}
                 <span className="font-normal normal-case tracking-normal text-stone-400">{group.range}</span>
               </p>
               <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
@@ -724,7 +741,7 @@ function TimeGrid({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-4">
         <span className="flex items-center gap-1.5 text-xs text-stone-500">
           <IconMoon size={12} className="text-indigo-400" aria-hidden />
-          Tarif de nuit : 20h – 7h
+          {nightReason ? 'Tarif de nuit toute la journée' : 'Tarif de nuit : 20h – 7h'}
         </span>
         <label className="flex items-center gap-2 text-xs text-stone-500">
           Heure précise
@@ -1428,6 +1445,18 @@ function ReservationFlow() {
     />
   );
 
+  // Détail du calcul : l'API ne l'envoie que si l'administrateur est connecté dans ce navigateur
+  const adminDetail = quote?.pricing.breakdown ? (
+    <PriceDetail
+      direction={direction}
+      quote={quote}
+      quoteLoading={quoteLoading}
+      quoteError={quoteError}
+      totalPrice={totalPrice}
+      priceLabel={priceLabel}
+    />
+  ) : null;
+
   const navProps = {
     step,
     next: goNext,
@@ -1779,6 +1808,7 @@ function ReservationFlow() {
                                     </span>
                                     <span className={`block text-xs ${on ? 'text-white/60' : 'text-stone-500'}`}>
                                       {formatLongDate(addDays(selectedDate, offset))}
+                                      {nightDayReason(addDays(selectedDate, offset)) && ' · tarif de nuit'}
                                     </span>
                                   </span>
                                 </button>
@@ -1927,7 +1957,7 @@ function ReservationFlow() {
 
                       <div className={PANEL}>
                         <PanelTitle>Bagages</PanelTitle>
-                        <CountRow icon={IconLuggage} label="Valises" sub="5 maximum" value={suitcases} min={0} max={5} onChange={setSuitcases} />
+                        <CountRow icon={IconLuggage} label="Valises" sub="4 maximum" value={suitcases} min={0} max={4} onChange={setSuitcases} />
                       </div>
 
                       <div className={PANEL}>
@@ -2029,7 +2059,7 @@ function ReservationFlow() {
                               </>
                             ) : (
                               <>
-                                {isForfait ? 'Confirmer ma demande' : 'Confirmer ma réservation'}
+                                Demande de réservation
                                 <IconArrowRight size={18} />
                               </>
                             )}
@@ -2255,13 +2285,17 @@ function ReservationFlow() {
                 </div>
 
                 {/* Mobile : billet sous le formulaire */}
-                <div className="mt-12 lg:hidden">{ticket}</div>
+                <div className="mt-12 space-y-5 lg:hidden">
+                  {ticket}
+                  {adminDetail}
+                </div>
               </div>
 
               {/* Desktop : billet, toujours visible */}
               <aside aria-label="Résumé et prix" className="hidden w-[400px] shrink-0 lg:block xl:w-[460px]">
                 <div className="sticky top-24 max-h-[calc(100vh-7rem)] space-y-5 overflow-y-auto pb-2 pr-1 [scrollbar-width:thin]">
                   {ticket}
+                  {adminDetail}
                 </div>
               </aside>
             </div>

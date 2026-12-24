@@ -23,7 +23,7 @@ export const bookingStepOneSchema = z.object({
   children: z.number().min(0).max(4).default(0),
   childAge: z.number().min(1).max(10).optional(), // Âge de l'enfant (- de 10 ans)
   babies: z.number().min(0).max(4).default(0),
-  luggage: z.number().min(0).max(5, 'Maximum 5 bagages'),
+  luggage: z.number().min(0).max(4, 'Maximum 4 bagages'),
   serviceType: z.enum(['transfer', 'hourly']), // Only Point à Point and Mise à Disposition
   tripType: z.enum(['one-way', 'round-trip']).default('one-way'),
   hours: z.number().min(0.5).max(24).optional(), // For hourly/forfait bookings (forfaits définis dans l'admin, paliers 30 min)

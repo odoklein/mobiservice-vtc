@@ -16,7 +16,8 @@ export const ROUND_TRIP_MAX_DAYS = 3;
  * soit le jour du retour (J à J+3). Au-delà de la dernière borne, le dernier montant s'applique.
  */
 export const ROUND_TRIP_SUPPLEMENTS: ReadonlyArray<{ upToKm: number; ttc: number }> = [
-  { upToKm: 270, ttc: 35 },
+  { upToKm: 180, ttc: 20 },
+  { upToKm: 270, ttc: 30 },
   { upToKm: 495, ttc: 70 },
   { upToKm: 720, ttc: 105 },
   { upToKm: Infinity, ttc: 140 },

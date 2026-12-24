@@ -13,7 +13,7 @@ const log = console.log;
 console.log = () => {}; // le moteur de prix est bavard
 
 // Supplément aller-retour par palier
-for (const [km, ttc] of [[89.9, 0], [90, 35], [269.9, 35], [270.1, 70], [494.9, 70], [495.1, 105], [719.9, 105], [720.1, 140], [2000, 140]]) {
+for (const [km, ttc] of [[89.9, 0], [90, 20], [180, 20], [180.1, 30], [269.9, 30], [270.1, 70], [494.9, 70], [495.1, 105], [719.9, 105], [720.1, 140], [2000, 140]]) {
   assert.equal(roundTripSupplement(km), ttc, `supplément à ${km} km`);
 }
 
@@ -24,7 +24,7 @@ assert.equal(calculateTransferPrice(5, 16, 5, 'one-way', day).totalTTC, 26); // 
 assert.equal(calculateTransferPrice(5, 16, 5, 'one-way', night).totalTTC, 26);
 assert.equal(calculateTransferPrice(40, 100, 60, 'one-way', day).totalTTC, 180); // 100×1,20 + 100×0,60
 for (const at of [day, night]) {
-  assert.equal(calculateTransferPrice(42, 27, 42, 'round-trip', at).breakdown.roundTripSupplement, 35);
+  assert.equal(calculateTransferPrice(42, 27, 42, 'round-trip', at).breakdown.roundTripSupplement, 20);
 }
 assert.equal(calculateTransferPrice(5, 40, 5, 'one-way', day, 0, 70).breakdown.madCost, 30); // 60 min × 0,50
 

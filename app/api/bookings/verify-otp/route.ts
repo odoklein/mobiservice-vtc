@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
     const awaitingPrice = isAwaitingForfaitPrice(booking);
     const retour = describeReturn(booking);
 
-    // L'adresse du client est vérifiée : MobiService VTC reçoit la demande (une seule fois)
+    // L'adresse du client est vérifiée : MobiService VTC en est prévenu (une seule fois)
     if (EMAIL_ENABLED && !current?.otpVerified) {
       try {
         await sendDriverNotification(booking);

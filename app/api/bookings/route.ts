@@ -6,6 +6,8 @@ import { eq, desc } from 'drizzle-orm';
 import { completeBookingSchema } from '@/lib/validations/booking';
 import { recomputeBookingPrice, type ServerPrice } from '@/lib/pricing/booking-price';
 import { domainAcceptsMail } from '@/lib/email/check-domain';
+import { sendDriverNotification } from '@/lib/email/driver-notification';
+import { EMAIL_ENABLED } from '@/lib/email/resend';
 import { checkLeadTime, parisDateTime } from '@/lib/booking/ca-lead-time';
 import { roundTripDistanceKm, roundTripProblem } from '@/lib/booking/trip-rules';
 
@@ -194,7 +196,15 @@ export async function POST(request: NextRequest) {
       })
       .returning();
 
-    // MobiService VTC est prévenu quand le client a confirmé son e-mail (voir verify-otp)
+    // MobiService VTC est prévenu tout de suite, puis à nouveau quand le client saisit son code (verify-otp)
+    if (EMAIL_ENABLED) {
+      try {
+        await sendDriverNotification(booking);
+      } catch (emailError) {
+        // La demande est enregistrée : un e-mail en échec ne doit pas la faire échouer
+        console.error('[BOOKING] Driver notification failed:', emailError);
+      }
+    }
 
     // Return booking ID - payment will be handled by separate endpoints
     return NextResponse.json({

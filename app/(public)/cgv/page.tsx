@@ -210,7 +210,7 @@ export default function CGVPage() {
                             </CardHeader>
                             <CardContent className="space-y-4 text-gray-700">
                                 <p>
-                                    Nos prestations sont <strong>payables à l'avance à 50% ou en totalité</strong> à la réservation ou à la prise en charge, sauf pour les clients « pro ». Ce client professionnel devra honorer le paiement sous <strong>30 jours</strong> à compter de la date d'émission de la facture.
+                                    Nos prestations sont <strong>payables à l'avance à 50% ou en totalité à la réservation</strong> (pour une prestation supérieure à <strong>135 € TTC</strong>) ou <strong>à la prise en charge</strong> (si celle-ci est inférieure ou égale à <strong>135 € TTC</strong>), sauf pour les clients « pro ». Ce client professionnel devra honorer le paiement sous <strong>30 jours</strong> à compter de la date d'émission de la facture.
                                 </p>
                                 <div className="bg-gray-50 rounded-lg p-4">
                                     <p className="font-semibold mb-3">Modes de règlement acceptés :</p>
@@ -221,7 +221,7 @@ export default function CGVPage() {
                                     </ul>
                                 </div>
                                 <p className="text-sm">
-                                    Le client se verra remettre obligatoirement une facture pour tout paiement supérieur ou égal à <strong>33€</strong>.
+                                    Le client se verra remettre obligatoirement une facture pour tout paiement supérieur ou égal à <strong>26,00 € TTC</strong>.
                                 </p>
                             </CardContent>
                         </Card>

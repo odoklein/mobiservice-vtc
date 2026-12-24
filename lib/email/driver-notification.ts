@@ -21,12 +21,14 @@ const esc = (value: unknown): string =>
     .replace(/'/g, '&#39;');
 
 /**
- * Prévient MobiService VTC d'une nouvelle demande. Envoyé une fois que le client a confirmé son
- * adresse avec le code à 6 chiffres : on sait alors qu'il pourra recevoir la réponse.
+ * Prévient MobiService VTC d'une demande, deux fois :
+ *  - dès qu'elle est envoyée, avant que le client saisisse son code à 6 chiffres ;
+ *  - quand le code est saisi : l'adresse e-mail du client est alors vérifiée.
  */
 export async function sendDriverNotification(booking: Booking): Promise<void> {
   const isForfaitRequest = booking.serviceType === 'hourly';
   const isRoundTrip = booking.tripType === 'round-trip';
+  const confirmed = booking.otpVerified;
   const row = (label: string, value: string) =>
     `<p style="margin: 4px 0; font-size: 14px; color: #333;"><strong>${label} :</strong> ${value}</p>`;
   const retour = describeReturn(booking);
@@ -39,7 +41,9 @@ export async function sendDriverNotification(booking: Booking): Promise<void> {
     from: FROM_EMAIL,
     to: DRIVER_RECIPIENTS,
     replyTo: booking.guestEmail || undefined,
-    subject: `📄 Nouvelle ${title.toLowerCase()} #${booking.id} - ${booking.guestName}`,
+    subject: confirmed
+      ? `E-mail confirmé : ${title.toLowerCase()} #${booking.id} - ${booking.guestName}`
+      : `Nouvelle ${title.toLowerCase()} #${booking.id} - ${booking.guestName}`,
     html: `<!DOCTYPE html>
       <html>
       <head>
@@ -50,7 +54,7 @@ export async function sendDriverNotification(booking: Booking): Promise<void> {
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff;">
         <div style="background: #0A0A0A; padding: 32px; text-align: center;">
           <h1 style="color: #5CD85A; margin: 0; font-size: 28px;">MobiService VTC</h1>
-          <p style="color: #ffffff; margin: 8px 0 0 0; font-size: 16px;">Nouvelle ${title.toLowerCase()}</p>
+          <p style="color: #ffffff; margin: 8px 0 0 0; font-size: 16px;">${confirmed ? 'E-mail du client confirmé' : `Nouvelle ${title.toLowerCase()}`}</p>
         </div>
         <div style="padding: 32px;">
           <p style="font-size: 18px; font-weight: bold; color: #0A0A0A; margin: 0 0 24px 0;">
@@ -90,6 +94,9 @@ export async function sendDriverNotification(booking: Booking): Promise<void> {
           <div style="background: #fff3cd; padding: 15px; border-radius: 8px; margin: 24px 0; border-left: 4px solid #ffc107;">
             <p style="margin: 0; font-size: 14px; color: #856404;">
               <strong>⚠️ Statut :</strong> ${isForfaitRequest ? 'En attente de votre prix' : booking.status === 'quote_sent' ? 'Devis envoyé' : booking.status}
+            </p>
+            <p style="margin: 8px 0 0 0; font-size: 14px; color: #856404;">
+              <strong>E-mail du client :</strong> ${confirmed ? 'confirmé avec le code à 6 chiffres' : "pas encore confirmé (code à 6 chiffres non saisi). Vous pouvez quand même accepter la demande, après avoir appelé le client."}
             </p>
             <p style="margin: 8px 0 0 0; font-size: 14px; color: #856404;">
               <strong>💳 Règlement choisi :</strong> ${paymentLabel(booking.paymentMethod)}

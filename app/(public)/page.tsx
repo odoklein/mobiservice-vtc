@@ -3,6 +3,8 @@ import Image from 'next/image';
 import { VALUES, CONTACT } from '@/lib/constants';
 import { ArrowRight, Star, Shield, Check, Clock, Phone, MapPin, Calendar, CheckCircle2 } from 'lucide-react';
 
+const TITLE_ACCENT = 'text-[#00FF88] underline decoration-[3px] underline-offset-[0.18em]';
+
 const HERO_POINTS = [
   'Chauffeur professionnel',
   'Service disponible 24h/24 et 7j/7',
@@ -40,11 +42,21 @@ export default function Home() {
                   <span className="text-[#00FF88] text-xs sm:text-sm font-medium">Haute-Savoie • Rhône-Alpes • France • Europe</span>
                 </div>
 
+                {/* Titre : deux lignes au maximum, quelle que soit la largeur de l'écran */}
+                <h1 className="whitespace-nowrap font-black leading-[1.2] tracking-tight text-white text-[clamp(1.2rem,6.4vw,3rem)] lg:text-[2.2rem] xl:text-[2.6rem]">
+                  <span className="block">
+                    L&apos;Excellence du <span className={TITLE_ACCENT}>Transport</span>
+                  </span>
+                  <span className="block">
+                    Privé <span className={TITLE_ACCENT}>avec Chauffeur</span>
+                  </span>
+                </h1>
+
                 {/* Présentation (texte fourni par MobiService VTC) */}
                 <div className="space-y-4 text-sm sm:text-base lg:text-sm xl:text-base text-white/75 leading-relaxed max-w-xl">
-                  <h1 className="text-white font-bold text-2xl sm:text-3xl lg:text-2xl xl:text-3xl leading-tight tracking-tight">
+                  <p className="font-bold text-white">
                     MOBI SERVICE VTC <span className="text-[#00FF88]">vous accompagne</span> pour tous vos déplacements privés et professionnels en Rhône-Alpes et dans les Alpes.
-                  </h1>
+                  </p>
                   <p>
                     Spécialiste des transferts vers les stations de ski (Courchevel, Méribel, Val Thorens, Les Arcs, Tignes, Val d&apos;Isère, Megève, Chamonix…), nous proposons un service VTC haut de gamme, confortable et fiable.
                   </p>
@@ -121,9 +133,10 @@ export default function Home() {
                           {/* Image container */}
                           <div className="relative w-16 h-16 sm:w-20 sm:h-20 lg:w-18 lg:h-18 xl:w-24 xl:h-24 rounded-full overflow-hidden border-3 sm:border-4 xl:border-[5px] border-[#00FF88] shadow-xl shadow-[#00FF88]/30">
                             <Image
-                              src="/IMG_0047 (2).jpeg"
-                              alt="Chauffeur professionnel"
+                              src="/chauffeur-patrice.jpg"
+                              alt="Patrice, votre chauffeur"
                               fill
+                              sizes="96px"
                               className="object-cover"
                             />
                           </div>
