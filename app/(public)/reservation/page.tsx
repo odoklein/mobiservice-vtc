@@ -39,7 +39,7 @@ import {
 import { CONTACT, POPULAR_LOCATIONS } from '@/lib/constants';
 import { getHolidayName, isFrenchHoliday } from '@/lib/holidays';
 import { PriceDetail } from '@/components/reservation/price-detail';
-import { ROUND_TRIP_MAX_DAYS, ROUND_TRIP_MIN_KM } from '@/lib/booking/trip-rules';
+import { DEFAULT_ROUND_TRIP_RULES, ROUND_TRIP_MAX_DAYS } from '@/lib/booking/trip-rules';
 import { emailProblem, normalizePhone, PHONE_ERROR } from '@/lib/validations/contact';
 
 type Step = 1 | 2 | 3 | 4;
@@ -182,7 +182,7 @@ interface Place {
 }
 
 interface Estimation {
-  distances: { ca_out: number; tp: number; ca_return: number; total: number; totalAR?: number };
+  distances: { ca_out: number; tp: number; ca_return: number; total: number; totalAR?: number; minAR?: number; dropoffToDepot?: number };
   duration: number;
   totalDuration?: number;
   durations?: { ca_out: number; tp: number; ca_return: number; total: number };
@@ -238,6 +238,18 @@ function useTvaSettings(): TvaSettings {
       .catch(() => {});
   }, []);
   return tva;
+}
+
+/** Distance minimum d'un aller-retour (km), réglée par l'admin (Tarifs > Aller-retour). */
+function useRoundTripMinKm(): number {
+  const [minKm, setMinKm] = useState(DEFAULT_ROUND_TRIP_RULES.minKm);
+  useEffect(() => {
+    fetch('/api/settings/round-trip')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => typeof d?.minKm === 'number' && setMinKm(d.minKm))
+      .catch(() => {});
+  }, []);
+  return minKm;
 }
 
 function buildMonthGrid(year: number, month: number): Date[][] {
@@ -912,7 +924,7 @@ function TripTicket({
               )}
             </p>
           </div>
-          {quote && !quoteLoading && (
+          {quote && totalPrice !== null && !quoteLoading && (
             <span
               className={`mb-1 flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ${
                 quote.pricing.isNightRate ? 'bg-indigo-100 text-indigo-800' : 'bg-amber-100 text-amber-800'
@@ -927,6 +939,12 @@ function TripTicket({
         {!isForfait && !quote && !quoteLoading && (
           <p className="mt-4 text-sm leading-relaxed text-stone-500">
             Renseignez le trajet, la date et l&apos;heure : le prix s&apos;affiche ici.
+          </p>
+        )}
+
+        {!isForfait && quote && totalPrice === null && !quoteLoading && (
+          <p className="mt-4 text-sm leading-relaxed text-stone-500">
+            L&apos;aller-retour n&apos;est pas proposé pour ce trajet : réservez un aller simple.
           </p>
         )}
 
@@ -959,6 +977,7 @@ function TripTicket({
 
 function ReservationFlow() {
   const tvaSettings = useTvaSettings();
+  const roundTripMinKm = useRoundTripMinKm();
   const searchParams = useSearchParams();
   const initialType = searchParams.get('type') === 'hourly' ? 'hourly' : 'transfer';
 
@@ -1155,12 +1174,14 @@ function ReservationFlow() {
     };
   }, [serviceType, pickupPlace, dropoffPlace, selectedDate, selectedTime, returnDate, returnTime, direction]);
 
-  // Pas d'aller-retour sous 90 km au total (CA + aller + retour + CA)
+  // Pas d'aller-retour sous la distance minimum (CA + aller + retour + CA). Le devis porte la valeur à jour.
   const arKm = quote?.distances.totalAR;
-  const arTooShort = !isForfait && isRoundTrip && typeof arKm === 'number' && arKm < ROUND_TRIP_MIN_KM;
+  const arMinKm = quote?.distances.minAR ?? roundTripMinKm;
+  const arTooShort = !isForfait && isRoundTrip && typeof arKm === 'number' && arKm < arMinKm;
   const returnTooEarly = sameDayReturn && !!returnTime && returnTime <= selectedTime;
 
-  const totalPrice = quote ? quote.pricing.totalTTC : null;
+  // Aller-retour refusé : aucun prix ne doit apparaître, il ferait croire à un tarif possible
+  const totalPrice = quote && !arTooShort ? quote.pricing.totalTTC : null;
 
   const priceLabel =
     totalPrice !== null
@@ -1242,6 +1263,7 @@ function ReservationFlow() {
           distanceCA: quote.distances.ca_out,
           distanceTP: quote.distances.tp,
           distanceReturn: quote.distances.ca_return,
+          distanceDropoffDepot: quote.distances.dropoffToDepot,
           distance: quote.distances.tp,
           duration: quote.duration,
           isNightRate: quote.pricing.isNightRate,
@@ -1446,7 +1468,7 @@ function ReservationFlow() {
   );
 
   // Détail du calcul : l'API ne l'envoie que si l'administrateur est connecté dans ce navigateur
-  const adminDetail = quote?.pricing.breakdown ? (
+  const adminDetail = quote?.pricing.breakdown && !arTooShort ? (
     <PriceDetail
       direction={direction}
       quote={quote}
@@ -1679,7 +1701,7 @@ function ReservationFlow() {
                             <p className="mt-3 text-sm text-stone-500">
                               {isForfait
                                 ? 'Trajet forfaitaire : le retour a lieu le jour même, à l’heure de votre choix.'
-                                : `Aller-retour à partir de ${ROUND_TRIP_MIN_KM} km au total, retour le jour même ou jusqu’à ${ROUND_TRIP_MAX_DAYS} jours après.`}
+                                : `Aller-retour à partir de ${arMinKm} km au total, retour le jour même ou jusqu’à ${ROUND_TRIP_MAX_DAYS} jours après.`}
                             </p>
                           )}
                         </div>
@@ -1759,7 +1781,7 @@ function ReservationFlow() {
                           <IconAlertTriangle size={22} className="mt-0.5 shrink-0 text-amber-600" />
                           <div>
                             <p className="text-sm leading-relaxed text-stone-700">
-                              L&apos;aller-retour n&apos;est pas proposé en dessous de {ROUND_TRIP_MIN_KM} km au total (trajet du
+                              L&apos;aller-retour n&apos;est pas proposé en dessous de {arMinKm} km au total (trajet du
                               chauffeur compris). Le vôtre fait {formatKm(arKm!)}.
                             </p>
                             <button
@@ -1866,7 +1888,7 @@ function ReservationFlow() {
                             <p className="mt-0.5 text-sm text-white/65">{quoteError}</p>
                           </div>
                         </div>
-                      ) : quote ? (
+                      ) : quote && !arTooShort ? (
                         <div className="overflow-hidden rounded-[28px] bg-[#0b1f3a] ring-1 ring-white/12">
                           <div className="flex flex-wrap items-end justify-between gap-4 p-6 sm:p-8">
                             <div>

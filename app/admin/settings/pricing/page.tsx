@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PricingTable } from '@/components/admin/pricing-table';
 import { HourlyForfaitsEditor } from '@/components/admin/hourly-forfaits-editor';
+import { RoundTripEditor } from '@/components/admin/round-trip-editor';
 import { AdminPageHeader, AdminPageContainer } from '@/components/admin/admin-components';
 import { DollarSign, RefreshCw, Loader2, AlertCircle } from 'lucide-react';
 
@@ -28,7 +29,7 @@ interface PricingRule {
   isActive?: boolean;
 }
 
-type TabType = 'forfaits' | 'day-rates' | 'night-rates' | 'agglomeration' | 'airports' | 'mda' | 'other';
+type TabType = 'forfaits' | 'day-rates' | 'night-rates' | 'round-trip' | 'agglomeration' | 'airports' | 'mda' | 'other';
 
 export default function PricingSettingsPage() {
   const [activeTab, setActiveTab] = useState<TabType>('forfaits');
@@ -130,6 +131,7 @@ export default function PricingSettingsPage() {
     { id: 'forfaits', label: 'Forfaits' },
     { id: 'day-rates', label: 'Tarifs Jour' },
     { id: 'night-rates', label: 'Tarifs Nuit' },
+    { id: 'round-trip', label: 'Aller-retour' },
     { id: 'agglomeration', label: 'Forfait Agglo' },
     { id: 'airports', label: 'Aéroports' },
     { id: 'mda', label: 'MDA' },
@@ -234,6 +236,9 @@ export default function PricingSettingsPage() {
             />
           </div>
         );
+
+      case 'round-trip':
+        return <RoundTripEditor />;
 
       case 'agglomeration':
         return (

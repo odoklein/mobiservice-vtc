@@ -8,6 +8,8 @@
  */
 
 import { getPricingConfig, type PricingConfig } from '@/lib/services/pricing-service';
+import { getRoundTripRules } from '@/lib/settings/round-trip-settings';
+import type { RoundTripRules } from '@/lib/booking/trip-rules';
 import {
   DEFAULT_TRANSFER_CONFIG,
   type TransferTariffConfig,
@@ -28,7 +30,7 @@ function ratesFrom(
 }
 
 /** Convert the admin/database configuration into the engine configuration (invalid values fall back to defaults). */
-export function toTransferConfig(config: PricingConfig): TransferTariffConfig {
+export function toTransferConfig(config: PricingConfig, roundTrip: RoundTripRules): TransferTariffConfig {
   const d = DEFAULT_TRANSFER_CONFIG;
   return {
     dayRates: ratesFrom(config.dayRates, d.dayRates),
@@ -46,13 +48,15 @@ export function toTransferConfig(config: PricingConfig): TransferTariffConfig {
       night: positive(config.mdaRates?.night, d.mda.night),
     },
     minPrice: positive(config.minPrice, d.minPrice),
+    roundTrip,
   };
 }
 
 /** Current transfer tariffs (database with 5 min cache, defaults on failure). */
 export async function getTransferConfig(): Promise<TransferTariffConfig> {
   try {
-    return toTransferConfig(await getPricingConfig());
+    const [config, roundTrip] = await Promise.all([getPricingConfig(), getRoundTripRules()]);
+    return toTransferConfig(config, roundTrip);
   } catch (error) {
     console.warn('[PRICING] Transfer config unavailable, using defaults:', error);
     return DEFAULT_TRANSFER_CONFIG;

@@ -3,18 +3,27 @@
  * de données ni envoi d'e-mail. Lancer : npx tsx scripts/check-booking-rules.ts
  */
 import assert from 'node:assert/strict';
-import { describeReturn, returnLine, roundTripProblem, roundTripSupplement } from '../lib/booking/trip-rules';
+import {
+  DEFAULT_ROUND_TRIP_RULES,
+  describeReturn,
+  parseRoundTripRules,
+  returnLine,
+  roundTripProblem,
+  roundTripRulesProblem,
+  roundTripSupplement,
+  type RoundTripRules,
+} from '../lib/booking/trip-rules';
 import { appliedOffer, offerLabel, parseOffer, priceBeforeOffer, priceWithOffer } from '../lib/booking/offers';
 import { emailProblem, normalizePhone } from '../lib/validations/contact';
-import { calculateTransferPrice } from '../lib/pricing/tariffs-2026';
+import { calculateTransferPrice, DEFAULT_TRANSFER_CONFIG } from '../lib/pricing/tariffs-2026';
 import { DEFAULT_FORFAITS } from '../lib/pricing/forfait-grid';
 
 const log = console.log;
 console.log = () => {}; // le moteur de prix est bavard
 
 // Supplément aller-retour par palier
-for (const [km, ttc] of [[89.9, 0], [90, 20], [180, 20], [180.1, 30], [269.9, 30], [270.1, 70], [494.9, 70], [495.1, 105], [719.9, 105], [720.1, 140], [2000, 140]]) {
-  assert.equal(roundTripSupplement(km), ttc, `supplément à ${km} km`);
+for (const [km, ttc] of [[89.9, 0], [90, 0], [180, 0], [180.1, 20], [270, 20], [270.1, 60], [495, 60], [495.1, 105], [719.9, 105], [720.1, 140], [2000, 140]]) {
+  assert.equal(roundTripSupplement(km, DEFAULT_ROUND_TRIP_RULES), ttc, `supplément à ${km} km`);
 }
 
 // Prix : aller simple de jour et de nuit, forfait agglomération, supplément de nuit identique
@@ -24,9 +33,44 @@ assert.equal(calculateTransferPrice(5, 16, 5, 'one-way', day).totalTTC, 26); // 
 assert.equal(calculateTransferPrice(5, 16, 5, 'one-way', night).totalTTC, 26);
 assert.equal(calculateTransferPrice(40, 100, 60, 'one-way', day).totalTTC, 180); // 100×1,20 + 100×0,60
 for (const at of [day, night]) {
-  assert.equal(calculateTransferPrice(42, 27, 42, 'round-trip', at).breakdown.roundTripSupplement, 20);
+  assert.equal(calculateTransferPrice(42, 27, 42, 'round-trip', at).breakdown.roundTripSupplement, 0);
+  assert.equal(calculateTransferPrice(42, 60, 42, 'round-trip', at).breakdown.roundTripSupplement, 20);
 }
 assert.equal(calculateTransferPrice(5, 40, 5, 'one-way', day, 0, 70).breakdown.madCost, 30); // 60 min × 0,50
+
+// Règles A/R saisies dans l'admin
+const custom: RoundTripRules = { minKm: 60, tiers: [{ upToKm: 100, ttc: 5 }, { upToKm: null, ttc: 12.5 }], capAtTwoOneWays: true };
+for (const [km, ttc] of [[59.9, 0], [60, 5], [100, 5], [100.1, 12.5], [3000, 12.5]]) assert.equal(roundTripSupplement(km, custom), ttc, `${km} km`);
+assert.equal(roundTripRulesProblem(DEFAULT_ROUND_TRIP_RULES), null);
+assert.deepEqual(parseRoundTripRules(JSON.parse(JSON.stringify(custom))), custom);
+assert.equal(parseRoundTripRules({ ...custom, tiers: [{ upToKm: null, ttc: 12.345, autre: 1 }] })!.tiers[0].ttc, 12.35);
+for (const bad of [
+  null, {}, { ...custom, minKm: 0 }, { ...custom, minKm: 60.5 }, { ...custom, minKm: NaN }, { ...custom, minKm: '60' }, { ...custom, capAtTwoOneWays: 'oui' },
+  { ...custom, tiers: [] }, { ...custom, tiers: [null] }, { ...custom, tiers: [{ upToKm: 100, ttc: 5 }] },
+  { ...custom, tiers: [{ upToKm: null, ttc: 5 }, { upToKm: null, ttc: 5 }] },
+  { ...custom, tiers: [{ upToKm: 60, ttc: 5 }, { upToKm: null, ttc: 5 }] },
+  { ...custom, tiers: [{ upToKm: 200, ttc: 5 }, { upToKm: 100, ttc: 5 }, { upToKm: null, ttc: 5 }] },
+  { ...custom, tiers: [{ upToKm: null, ttc: -1 }] }, { ...custom, tiers: [{ upToKm: null, ttc: NaN }] },
+]) assert.equal(parseRoundTripRules(bad), null, JSON.stringify(bad));
+
+// Plafond : avec l'option, un A/R ne dépasse jamais deux allers simples et n'augmente jamais
+const capped = { ...DEFAULT_TRANSFER_CONFIG, roundTrip: { ...DEFAULT_ROUND_TRIP_RULES, capAtTwoOneWays: true } };
+let lowered = 0;
+for (const [out, back] of [[day, day], [night, night], [day, night], [night, day]]) {
+  for (let ca = 0; ca <= 150; ca += 10) for (let tp = 5; tp <= 400; tp += 15) for (let ret = Math.abs(tp - ca); ret <= tp + ca; ret += 20) {
+    const rt = (config?: typeof capped) => calculateTransferPrice(ca, tp, ca, 'round-trip', out, 7.4, 30, { returnTime: back, dropoffToDepotKm: ret, config });
+    const oneWay = (at: Date, wait: number) => calculateTransferPrice(ca, tp, ret, 'one-way', at, 7.4, wait).totalTTC;
+    const free = rt(), cap = rt(capped);
+    const label = `CA ${ca} TP ${tp} retour ${ret}`;
+    assert.ok(cap.totalTTC <= oneWay(out, 30) + oneWay(back, 0) + 0.011, label);
+    assert.ok(cap.totalTTC <= free.totalTTC + 0.001, label);
+    assert.ok(Math.abs(free.totalTTC - cap.totalTTC - cap.breakdown.roundTripCapDiscount) < 0.011, label);
+    assert.ok(Math.abs(cap.totalHT + cap.tva - cap.totalTTC) < 0.011, label);
+    assert.equal(free.breakdown.roundTripCapDiscount, 0);
+    if (cap.breakdown.roundTripCapDiscount > 0) lowered++;
+  }
+}
+assert.ok(lowered > 100, 'le plafond doit servir');
 
 // Grille : TTC = HT × 1,10 (vérifie les valeurs du PDF, HT jour et nuit)
 const HT = [[50, 62], [100, 124], [150, 186], [200, 248], [250, 310], [300, 372], [345, 427], [390, 482], [435, 537], [480, 592], [525, 647], [565, 692], [605, 737], [645, 782], [685, 827], [725, 872]];
@@ -74,9 +118,9 @@ assert.equal(returnLine({ ...trip, returnDate: '2026-12-18T12:00:00.000Z' }), 'R
 assert.equal(returnLine({ ...trip, tripType: 'one-way' }), null);
 assert.equal(describeReturn(trip), 'mercredi 16 décembre 2026 à 10:00 (le jour même)');
 assert.equal(describeReturn({ ...trip, returnTime: null }), 'mercredi 16 décembre 2026 (le jour même)');
-const rules = { pickupDate: trip.pickupDate, pickupTime: '08:00', returnDate: trip.returnDate, returnTime: '10:00', totalKm: null };
+const rules = { pickupDate: trip.pickupDate, pickupTime: '08:00', returnDate: trip.returnDate, returnTime: '10:00', totalKm: null, minKm: 90 };
 assert.equal(roundTripProblem(rules), null);
-for (const change of [{ returnTime: '07:30' }, { returnTime: null }, { returnTime: 'zz' }, { totalKm: 89 }, { returnDate: '2026-12-20T12:00:00.000Z' }]) {
+for (const change of [{ returnTime: '07:30' }, { returnTime: null }, { returnTime: 'zz' }, { totalKm: 89 }, { totalKm: 100, minKm: 120 }, { returnDate: '2026-12-20T12:00:00.000Z' }]) {
   assert.ok(roundTripProblem({ ...rules, ...change }), JSON.stringify(change));
 }
 

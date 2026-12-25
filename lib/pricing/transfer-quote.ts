@@ -90,7 +90,7 @@ export async function computeTransferQuote(input: TransferQuoteInput) {
     pickupDateTime,
     tollCostOneWay,
     waitingMinutes,
-    { returnTime: returnDateTime, config }
+    { returnTime: returnDateTime, dropoffToDepotKm: segments.distanceReturn, config }
   );
 
   return {
@@ -98,6 +98,8 @@ export async function computeTransferQuote(input: TransferQuoteInput) {
       distanceCA_out,
       distanceTP,
       distanceCA_return,
+      dropoffToDepotKm: segments.distanceReturn,
+      roundTripMinKm: config.roundTrip.minKm,
       duration: segments.durationTP, // Passenger duration (TP)
       totalDuration: segments.totalDuration, // Driver round-trip duration
       durations: {
@@ -134,6 +136,8 @@ export async function priceTransferFromMeasures(params: {
   distanceCA: number;
   distanceTP: number;
   distanceReturn: number;
+  /** A/R : destination → dépôt (voir TransferPriceOptions). */
+  dropoffToDepotKm?: number | null;
   tripType: TripType;
   pickupDateTime: Date;
   returnDateTime?: Date | null;
@@ -151,7 +155,7 @@ export async function priceTransferFromMeasures(params: {
     params.pickupDateTime,
     Math.max(0, params.tollCostOneWay || 0),
     Math.min(480, Math.max(0, Math.round(params.waitingMinutes || 0))),
-    { returnTime: isRT ? params.returnDateTime ?? null : null, config }
+    { returnTime: isRT ? params.returnDateTime ?? null : null, dropoffToDepotKm: params.dropoffToDepotKm, config }
   );
 }
 
@@ -159,6 +163,8 @@ function buildTransferEstimation(p: {
   distanceCA_out: number;
   distanceTP: number;
   distanceCA_return: number;
+  dropoffToDepotKm: number;
+  roundTripMinKm: number;
   duration: number;
   totalDuration?: number;
   durations?: { ca_out: number; tp: number; ca_return: number; total: number };
@@ -186,8 +192,13 @@ function buildTransferEstimation(p: {
       tp: p.distanceTP,
       ca_return: p.distanceCA_return, // TOUJOURS inclus (règle n°1)
       total: p.distanceCA_out + p.distanceTP + p.distanceCA_return,
-      // A/R : distance des deux sens (CA + 2×TP + CA), pour l'affichage, le minimum de 90 km et le supplément
-      ...(isRT && { totalAR: p.distanceCA_out * 2 + p.distanceTP * 2 }),
+      // A/R : distance des deux sens (CA + 2×TP + CA) pour l'affichage, le minimum et le supplément ;
+      // minAR = minimum réglé dans l'admin ; dropoffToDepot sert au plafond « deux allers simples »
+      ...(isRT && {
+        totalAR: p.distanceCA_out * 2 + p.distanceTP * 2,
+        minAR: p.roundTripMinKm,
+        dropoffToDepot: p.dropoffToDepotKm,
+      }),
     },
     duration: p.duration,
     totalDuration: p.totalDuration,
@@ -215,6 +226,7 @@ function buildTransferEstimation(p: {
         rateReturn: pricing.breakdown.rateReturn,
         isMixedRate: pricing.isMixedRate,
         roundTripSupplement: pricing.breakdown.roundTripSupplement,
+        roundTripCapDiscount: pricing.breakdown.roundTripCapDiscount,
       },
       // TVA différenciée (prestation 10%, péage et MAD 20%)
       tvaBreakdown: pricing.debugInfo?.tvaDetails ?? undefined,

@@ -418,6 +418,7 @@ export default function BookingDetailPage() {
     const kmClient = passengerKm(booking);
     const kmTotal = driverKm(booking);
     const supplementAR = Number(breakdown?.roundTripSupplement || 0);
+    const capDiscountAR = Number(breakdown?.roundTripCapDiscount || 0);
     const hasCostDetail = !!(breakdown?.costCA_out || breakdown?.costTP || breakdown?.tollCost);
 
     return (
@@ -746,6 +747,12 @@ export default function BookingDetailPage() {
                                             <div className="flex justify-between py-2 border-b border-gray-100">
                                                 <span className="text-gray-600">Supplément aller-retour</span>
                                                 <span className="font-medium">{supplementAR.toFixed(2)}€</span>
+                                            </div>
+                                        )}
+                                        {capDiscountAR > 0 && (
+                                            <div className="flex justify-between py-2 border-b border-gray-100">
+                                                <span className="text-gray-600">Plafond : deux allers simples</span>
+                                                <span className="font-medium">-{capDiscountAR.toFixed(2)}€</span>
                                             </div>
                                         )}
                                         {!!breakdown.tollCost && (

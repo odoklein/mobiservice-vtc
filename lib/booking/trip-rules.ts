@@ -5,30 +5,88 @@
 
 /* ------------------------------- aller-retour ------------------------------ */
 
-/** Pas d'aller-retour sous cette distance totale (CA + trajet aller + trajet retour + CA). */
-export const ROUND_TRIP_MIN_KM = 90;
-
 /** Retour au plus tard J+3. */
 export const ROUND_TRIP_MAX_DAYS = 3;
 
-/**
- * Supplément aller-retour (€ TTC) selon la distance totale, de jour comme de nuit et quel que
- * soit le jour du retour (J à J+3). Au-delà de la dernière borne, le dernier montant s'applique.
- */
-export const ROUND_TRIP_SUPPLEMENTS: ReadonlyArray<{ upToKm: number; ttc: number }> = [
-  { upToKm: 180, ttc: 20 },
-  { upToKm: 270, ttc: 30 },
-  { upToKm: 495, ttc: 70 },
-  { upToKm: 720, ttc: 105 },
-  { upToKm: Infinity, ttc: 140 },
-];
+/** Un palier de supplément : jusqu'à `upToKm` km compris (null = sans limite, dernier palier). */
+export interface RoundTripTier {
+  upToKm: number | null;
+  ttc: number;
+}
+
+/** Règles de prix de l'aller-retour, modifiables dans l'administration (Tarifs > Aller-retour). */
+export interface RoundTripRules {
+  /** Pas d'aller-retour sous cette distance totale (CA + trajet aller + trajet retour + CA). */
+  minKm: number;
+  /**
+   * Supplément (€ TTC) selon la distance totale, de jour comme de nuit et quel que soit le jour
+   * du retour (J à J+3).
+   */
+  tiers: RoundTripTier[];
+  /** Un aller-retour ne coûte jamais plus que deux allers simples. */
+  capAtTwoOneWays: boolean;
+}
+
+/** Utilisées tant que rien n'est enregistré dans l'administration. */
+export const DEFAULT_ROUND_TRIP_RULES: RoundTripRules = {
+  minKm: 90,
+  tiers: [
+    { upToKm: 180, ttc: 0 },
+    { upToKm: 270, ttc: 20 },
+    { upToKm: 495, ttc: 60 },
+    { upToKm: 720, ttc: 105 },
+    { upToKm: null, ttc: 140 },
+  ],
+  capAtTwoOneWays: false,
+};
+
+const ROUND_TRIP_MAX_TIERS = 12;
+const isKm = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 5000;
+
+/** Pourquoi ces règles ne peuvent pas être enregistrées (null si elles sont valables). */
+export function roundTripRulesProblem(value: unknown): string | null {
+  if (!value || typeof value !== 'object') return 'Format invalide';
+  const { minKm, tiers, capAtTwoOneWays } = value as Record<string, unknown>;
+  if (!isKm(minKm)) return 'Distance minimum : indiquez un nombre entier de km';
+  if (typeof capAtTwoOneWays !== 'boolean') return 'Format invalide';
+  if (!Array.isArray(tiers) || tiers.length === 0) return 'Indiquez au moins un palier';
+  if (tiers.length > ROUND_TRIP_MAX_TIERS) return `${ROUND_TRIP_MAX_TIERS} paliers au maximum`;
+
+  let from = minKm;
+  for (const [i, tier] of tiers.entries()) {
+    const { upToKm, ttc } = (tier ?? {}) as Record<string, unknown>;
+    const name = `Palier ${i + 1}`;
+    if (typeof ttc !== 'number' || !Number.isFinite(ttc) || ttc < 0 || ttc > 1000) {
+      return `${name} : indiquez un supplément entre 0 et 1000 €`;
+    }
+    if (i === tiers.length - 1) {
+      if (upToKm !== null) return 'Le dernier palier doit rester sans limite de km';
+    } else {
+      if (!isKm(upToKm)) return `${name} : indiquez un nombre entier de km`;
+      if (upToKm <= from) return `${name} : la limite doit être supérieure à ${from} km`;
+      from = upToKm;
+    }
+  }
+  return null;
+}
+
+/** Règles nettoyées (centimes arrondis, champs inconnus retirés), ou null si elles sont invalides. */
+export function parseRoundTripRules(value: unknown): RoundTripRules | null {
+  if (roundTripRulesProblem(value)) return null;
+  const { minKm, tiers, capAtTwoOneWays } = value as RoundTripRules;
+  return {
+    minKm,
+    tiers: tiers.map(({ upToKm, ttc }) => ({ upToKm, ttc: Math.round(ttc * 100) / 100 })),
+    capAtTwoOneWays,
+  };
+}
 
 /** Distance totale d'un aller-retour : le chauffeur vient, fait les deux sens, puis rentre. */
 export const roundTripDistanceKm = (distanceCA: number, distanceTP: number) => 2 * distanceCA + 2 * distanceTP;
 
-export function roundTripSupplement(totalKm: number): number {
-  if (totalKm < ROUND_TRIP_MIN_KM) return 0;
-  return ROUND_TRIP_SUPPLEMENTS.find((tier) => totalKm <= tier.upToKm)!.ttc;
+export function roundTripSupplement(totalKm: number, rules: RoundTripRules): number {
+  if (totalKm < rules.minKm) return 0;
+  return rules.tiers.find((tier) => tier.upToKm === null || totalKm <= tier.upToKm)?.ttc ?? 0;
 }
 
 /** Nombre de jours calendaires entre deux dates « AAAA-MM-JJ… ». */
@@ -49,9 +107,10 @@ export function roundTripProblem(r: {
   returnDate?: string | Date | null;
   returnTime?: string | null;
   totalKm?: number | null;
+  minKm: number;
 }): string | null {
-  if (r.totalKm != null && Number.isFinite(r.totalKm) && r.totalKm < ROUND_TRIP_MIN_KM) {
-    return `L'aller-retour n'est pas proposé en dessous de ${ROUND_TRIP_MIN_KM} km au total. Merci de réserver un aller simple.`;
+  if (r.totalKm != null && Number.isFinite(r.totalKm) && r.totalKm < r.minKm) {
+    return `L'aller-retour n'est pas proposé en dessous de ${r.minKm} km au total. Merci de réserver un aller simple.`;
   }
   // « Date invalide » ne doit pas passer : ses comparaisons sont toujours fausses
   if (!r.returnDate || !r.returnTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(r.returnTime)) {

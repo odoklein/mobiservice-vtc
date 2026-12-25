@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { pricingRules } from '@/lib/db/schema';
+import { companySettings, pricingRules } from '@/lib/db/schema';
 import { getAdminFromRequest } from '@/lib/auth/admin';
 import { eq, and } from 'drizzle-orm';
 import { invalidatePricingCache } from '@/lib/services/pricing-service';
+import { ROUND_TRIP_SETTING_KEY, invalidateRoundTripCache } from '@/lib/settings/round-trip-settings';
 import {
   pricingRuleSchema,
   toPricingRuleColumns,
@@ -153,10 +154,15 @@ export async function POST(request: NextRequest) {
       // Delete + re-seed in one transaction: if the insert fails, the current rules are kept
       const { buildDefaultPricingRules } = await import('@/lib/db/seed-pricing');
       const defaults = buildDefaultPricingRules();
-      await db.batch([db.delete(pricingRules), db.insert(pricingRules).values(defaults)]);
+      await db.batch([
+        db.delete(pricingRules),
+        db.insert(pricingRules).values(defaults),
+        db.delete(companySettings).where(eq(companySettings.settingKey, ROUND_TRIP_SETTING_KEY)),
+      ]);
 
       // Invalidate cache
       invalidatePricingCache();
+      invalidateRoundTripCache();
 
       return NextResponse.json({
         success: true,

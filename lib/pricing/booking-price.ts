@@ -33,6 +33,7 @@ export interface BookingPriceInput {
   distanceCA?: number;
   distanceTP?: number;
   distanceReturn?: number;
+  distanceDropoffDepot?: number;
   duration?: number;
   tollCost?: number;
 }
@@ -140,6 +141,7 @@ export async function recomputeBookingPrice(v: BookingPriceInput): Promise<Serve
       distanceCA: v.distanceCA!,
       distanceTP: v.distanceTP!,
       distanceReturn: v.distanceReturn!,
+      dropoffToDepotKm: v.distanceDropoffDepot,
       tripType,
       pickupDateTime,
       returnDateTime,
@@ -184,6 +186,7 @@ export async function recomputeBookingPrice(v: BookingPriceInput): Promise<Serve
       rateReturn: pricing.breakdown.rateReturn,
       isMixedRate: pricing.isMixedRate,
       roundTripSupplement: pricing.breakdown.roundTripSupplement || undefined,
+      roundTripCapDiscount: pricing.breakdown.roundTripCapDiscount || undefined,
       tvaDetails: pricing.debugInfo.tvaDetails,
     },
     measures,

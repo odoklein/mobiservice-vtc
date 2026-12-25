@@ -36,6 +36,7 @@ export const bookingStepTwoSchema = z.object({
   distanceCA: z.number().optional(), // Depot → Pickup
   distanceTP: z.number().optional(), // Pickup → Dropoff
   distanceReturn: z.number().optional(), // Dropoff → Depot (TOUJOURS inclus - règle n°1)
+  distanceDropoffDepot: z.number().nonnegative().optional(), // A/R : Dropoff → Depot, pour le plafond à deux allers simples
 
   // Legacy distance (for backward compatibility)
   distance: z.number().optional(),

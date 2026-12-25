@@ -10,6 +10,7 @@ import { sendDriverNotification } from '@/lib/email/driver-notification';
 import { EMAIL_ENABLED } from '@/lib/email/resend';
 import { checkLeadTime, parisDateTime } from '@/lib/booking/ca-lead-time';
 import { roundTripDistanceKm, roundTripProblem } from '@/lib/booking/trip-rules';
+import { getRoundTripRules } from '@/lib/settings/round-trip-settings';
 
 export async function POST(request: NextRequest) {
   try {
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
     const isForfaitRequest = validatedData.serviceType === 'hourly';
     const isRoundTrip = validatedData.tripType === 'round-trip';
 
-    // Aller-retour : mêmes règles que la page de réservation (90 km minimum, retour J à J+3).
+    // Aller-retour : mêmes règles que la page de réservation (distance minimum réglée dans l'admin, retour J à J+3).
     // Un forfait aller-retour se fait le jour même, sans minimum de distance.
     if (isRoundTrip) {
       const ca = measured?.distanceCA ?? validatedData.distanceCA;
@@ -82,6 +83,7 @@ export async function POST(request: NextRequest) {
         returnDate: isForfaitRequest ? validatedData.pickupDate : validatedData.returnDate,
         returnTime: validatedData.returnTime,
         totalKm: !isForfaitRequest && ca != null && tp != null ? roundTripDistanceKm(ca, tp) : null,
+        minKm: (await getRoundTripRules()).minKm,
       });
       if (problem) {
         return NextResponse.json({ success: false, error: problem }, { status: 400 });

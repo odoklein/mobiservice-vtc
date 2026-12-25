@@ -6,7 +6,7 @@
 
 import { isFrenchHoliday } from '../holidays';
 import { VTC_DEPOT } from '../constants';
-import { roundTripSupplement } from '../booking/trip-rules';
+import { DEFAULT_ROUND_TRIP_RULES, roundTripSupplement, type RoundTripRules } from '../booking/trip-rules';
 
 // Taux de TVA différenciés selon le type de prestation
 export const TVA_RATE_TRANSPORT = 0.10; // 10% - TVA sur le trajet (courses)
@@ -221,6 +221,8 @@ export interface TransferTariffConfig {
   mda: { freeMinutes: number; day: number; night: number };
   /** Prix plancher d'une course (€ TTC). */
   minPrice: number;
+  /** Aller-retour : distance minimum, suppléments par palier, plafond à deux allers simples. */
+  roundTrip: RoundTripRules;
 }
 
 /** Minutes d'attente gratuites (aligné sur la page publique « Tarifs » et l'administration). */
@@ -238,6 +240,7 @@ export const DEFAULT_TRANSFER_CONFIG: TransferTariffConfig = {
   },
   mda: { freeMinutes: MDA_FREE_MINUTES, day: MDA_RATE_DAY, night: MDA_RATE_NIGHT },
   minPrice: 26,
+  roundTrip: DEFAULT_ROUND_TRIP_RULES,
 };
 
 export interface TransferPriceOptions {
@@ -247,10 +250,35 @@ export interface TransferPriceOptions {
    * Sans cette date, le retour utilise le même tarif que l'aller.
    */
   returnTime?: Date | null;
+  /**
+   * Aller-retour : distance destination → dépôt (km), payée dans un aller simple mais pas dans un
+   * A/R. Nécessaire pour comparer aux deux allers simples ; sans elle, le plafond ne s'applique pas.
+   */
+  dropoffToDepotKm?: number | null;
   config?: TransferTariffConfig;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Palier du tarif au km, selon la distance totale CA + TP + CA. */
+function bracketFor(totalKm: number, cfg: TransferTariffConfig): keyof typeof DAY_RATES.CA_RATES {
+  if (totalKm <= cfg.forfaitAgglomeration.thresholdKm) return '0-25';
+  if (totalKm <= 50) return '25-50';
+  if (totalKm <= 75) return '50-75';
+  if (totalKm <= 100) return '75-100';
+  return '100+';
+}
+
+/** Transport d'un aller simple (€ TTC, hors péages et attente). `caKm` : dépôt → départ + destination → dépôt. */
+function oneWayTransport(caKm: number, tpKm: number, night: boolean, cfg: TransferTariffConfig): number {
+  const bracket = bracketFor(caKm + tpKm, cfg);
+  const rates = night ? cfg.nightRates : cfg.dayRates;
+  const price =
+    bracket === '0-25'
+      ? cfg.forfaitAgglomeration[night ? 'night' : 'day']
+      : caKm * rates.caRates[bracket] + tpKm * rates.tpRate;
+  return round2(Math.max(price, cfg.minPrice));
+}
 
 /** Nuit = 20h–7h, dimanche ou jour férié (calculé sur la date/heure donnée). */
 function nightAt(d: Date): { night: boolean; isNightHours: boolean; isSunday: boolean; isHoliday: boolean } {
@@ -311,6 +339,8 @@ export function calculateTransferPrice(
     isMixedRate: boolean;
     /** Supplément aller-retour (€ TTC), inclus dans le transport. */
     roundTripSupplement: number;
+    /** Montant retiré (€ TTC) pour ne pas dépasser deux allers simples, déjà déduit du transport. */
+    roundTripCapDiscount: number;
   };
   isNightRate: boolean;
   isNightRateReturn: boolean;
@@ -342,13 +372,7 @@ export function calculateTransferPrice(
   const totalDistanceRoundTrip = distanceCA_out + distanceTP + distanceCA_return;
 
   // Le palier dépend uniquement de la distance totale ; il est commun à l'aller et au retour
-  const bracket: keyof typeof DAY_RATES.CA_RATES = (() => {
-    if (totalDistanceRoundTrip <= cfg.forfaitAgglomeration.thresholdKm) return '0-25';
-    if (totalDistanceRoundTrip <= 50) return '25-50';
-    if (totalDistanceRoundTrip <= 75) return '50-75';
-    if (totalDistanceRoundTrip <= 100) return '75-100';
-    return '100+';
-  })();
+  const bracket = bracketFor(totalDistanceRoundTrip, cfg);
   const pricePerKmCA = ratesOut.caRates[bracket]; // aller
   const pricePerKmCAReturn = ratesRet.caRates[bracket];
   const pricePerKmTP = ratesOut.tpRate; // aller
@@ -428,7 +452,7 @@ export function calculateTransferPrice(
 
   // Supplément aller-retour par tranche kilométrique (CA + 2×TP + CA)
   const kmAllerRetour = distanceCA_out + 2 * distanceTP + distanceCA_return;
-  const supplementAR = isRoundTrip ? roundTripSupplement(kmAllerRetour) : 0;
+  const supplementAR = isRoundTrip ? roundTripSupplement(kmAllerRetour, cfg.roundTrip) : 0;
   if (supplementAR > 0) {
     transportTTC = round2(transportTTC + supplementAR);
     etapesCalcul.push({
@@ -437,6 +461,26 @@ export function calculateTransferPrice(
       calcul: `${km(kmAllerRetour)} km au total → +${eur(supplementAR)}€`,
       montant: supplementAR,
     });
+  }
+
+  // Plafond (option de l'administration) : jamais plus que l'aller simple à l'heure de l'aller
+  // + le même trajet à l'heure du retour. Péages et attente sont identiques des deux côtés.
+  let capDiscount = 0;
+  if (isRoundTrip && cfg.roundTrip.capAtTwoOneWays && options.dropoffToDepotKm != null) {
+    const caAllerSimple = distanceCA_out + options.dropoffToDepotKm;
+    const deuxAllersSimples = round2(
+      oneWayTransport(caAllerSimple, distanceTP, night, cfg) + oneWayTransport(caAllerSimple, distanceTP, nightReturn, cfg)
+    );
+    capDiscount = Math.max(0, round2(transportTTC - deuxAllersSimples));
+    if (capDiscount > 0) {
+      transportTTC = deuxAllersSimples;
+      etapesCalcul.push({
+        numero: etapeNum++,
+        description: 'Plafond : prix de deux allers simples',
+        calcul: `Maximum ${eur(deuxAllersSimples)}€ → -${eur(capDiscount)}€`,
+        montant: -capDiscount,
+      });
+    }
   }
 
   const sousTotalAvantPeages = transportTTC;
@@ -561,6 +605,7 @@ export function calculateTransferPrice(
   lignesResume.push(`MONTANTS:`);
   lignesResume.push(`  Transport: ${eur(transportTTC)}€ TTC (TVA 10%)`);
   if (supplementAR > 0) lignesResume.push(`  dont supplément aller-retour: ${eur(supplementAR)}€`);
+  if (capDiscount > 0) lignesResume.push(`  plafonné à deux allers simples: -${eur(capDiscount)}€`);
   if (peageTotal > 0) {
     lignesResume.push(`  Péages: ${eur(peageTotal)}€ TTC (TVA 20%)`);
     lignesResume.push(`  Note: Péages uniquement sur trajet client`);
@@ -658,6 +703,7 @@ export function calculateTransferPrice(
       rateReturn: nightReturn ? 'NUIT' : 'JOUR',
       isMixedRate,
       roundTripSupplement: supplementAR,
+      roundTripCapDiscount: capDiscount,
     },
     isNightRate: night,
     isNightRateReturn: nightReturn,

@@ -31,6 +31,7 @@ interface Estimation {
       rateReturn?: string;
       isMixedRate?: boolean;
       roundTripSupplement?: number;
+      roundTripCapDiscount?: number;
     };
     mad?: { minutes: number; freeMinutes: number; chargeableMinutes: number; cost: number };
   };
@@ -70,7 +71,8 @@ function buildTvaLines(quote: Estimation, direction: 'one-way' | 'round-trip'): 
   const toll = pricing.tollInfo?.totalIncluded ?? b.tollCost ?? 0;
   const mad = b.madCost ?? 0;
   const supplement = b.roundTripSupplement ?? 0;
-  const transportTTC = round2(pricing.totalTTC - toll - mad - supplement);
+  const capDiscount = b.roundTripCapDiscount ?? 0;
+  const transportTTC = round2(pricing.totalTTC - toll - mad - supplement + capDiscount);
   const perKm = (ttc: number, km: number) =>
     km > 0 ? `${formatKm(km)} à ${formatEuro2(ttc / (1 + TVA_RATE_TRANSPORT) / km)} HT le km` : undefined;
 
@@ -92,6 +94,9 @@ function buildTvaLines(quote: Estimation, direction: 'one-way' | 'round-trip'): 
   }
   if (supplement > 0) {
     lines.push(tvaLine('Supplément aller-retour', supplement, TVA_RATE_TRANSPORT));
+  }
+  if (capDiscount > 0) {
+    lines.push(tvaLine('Plafond : deux allers simples', -capDiscount, TVA_RATE_TRANSPORT));
   }
   if (toll > 0) {
     lines.push(tvaLine("Péages d'autoroute", toll, TVA_RATE_TOLL, direction === 'round-trip' ? 'aller et retour' : undefined));
@@ -246,7 +251,7 @@ export function PriceDetail({
                             {formatPercent(line.rate)} de {formatEuro2(line.ht)}
                           </span>
                         </span>
-                        <span className="whitespace-nowrap tabular-nums">+ {formatEuro2(line.tva)}</span>
+                        <span className="whitespace-nowrap tabular-nums">{line.tva < 0 ? '− ' : '+ '}{formatEuro2(Math.abs(line.tva))}</span>
                       </div>
                     ))}
                     <div className="border-t border-white/15 pt-2">{row('Total TVA', formatEuro2(shown.tva), true)}</div>
